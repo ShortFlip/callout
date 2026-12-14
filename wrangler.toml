@@ -2,7 +2,7 @@ name = "callout"
 # custom-worker.ts wraps OpenNext's generated .open-next/worker.js: it forwards
 # every request to it unchanged and adds the Supabase keepalive Cron handler.
 main = "custom-worker.ts"
-compatibility_date = "2024-09-23"
+compatibility_date = "2026-12-08"
 compatibility_flags = ["nodejs_compat"]
 
 # Keep dashboard/CLI-set plain-text vars on deploys that don't pass them.
