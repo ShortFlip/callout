@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef } from 'react';
 import { toast } from 'sonner';
 import { Camera, Loader2, LogIn, BadgeCheck } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
@@ -40,11 +40,16 @@ export function ProfileModal({ open, onOpenChange }: ProfileModalProps) {
   // The modal is also opened from the header, which flips `open` without going
   // through handleOpen — and identity resolves after first render, so the
   // useState initializer above sees a null player. Without this the name field
-  // opens blank. (Seen live after a claim-code swap.)
-  useEffect(() => {
-    if (!open) return;
-    setDisplayName(player?.display_name ?? '');
-  }, [open, player?.display_name]);
+  // opens blank. (Seen live after a claim-code swap.) Synced during render
+  // rather than in an effect, so the blank field never paints for a frame
+  // (react-hooks/set-state-in-effect). Null while closed, so reopening with the
+  // same name still resets the field.
+  const nameSyncKey = open ? (player?.display_name ?? '') : null;
+  const [syncedNameKey, setSyncedNameKey] = useState(nameSyncKey);
+  if (nameSyncKey !== syncedNameKey) {
+    setSyncedNameKey(nameSyncKey);
+    if (nameSyncKey !== null) setDisplayName(nameSyncKey);
+  }
 
   // Reset local state when modal opens
   function handleOpen(nextOpen: boolean) {

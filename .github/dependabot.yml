@@ -1,0 +1,22 @@
+# Weekly dependency updates. Minor and patch bumps arrive as one grouped PR per
+# ecosystem so they can be reviewed together; each major gets its own PR,
+# because a major is where code changes (and CI failures) come from.
+# Security updates are separate from this file: Dependabot opens those as soon
+# as an advisory lands, whatever the schedule below says.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-minor-and-patch:
+        update-types: [minor, patch]

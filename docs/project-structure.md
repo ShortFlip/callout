@@ -41,7 +41,7 @@ callout/
 ├── .design/                      # AUDIT-PUNCHLIST.md, mockups/ (tracked); refs/ gitignored
 ├── .github/workflows/            # deploy.yml (PR gates, master deploy), keepalive.yml
 ├── custom-worker.ts              # Worker entry: OpenNext fetch + keepalive Cron handler
-└── DESIGN.md, README.md, wrangler.toml, open-next.config.ts, next.config.ts, vitest.config.ts
+└── DESIGN.md, README.md, wrangler.toml, open-next.config.ts, next.config.ts, vitest.config.mts
 ```
 
 Styling is Tailwind v4 — the theme lives in `globals.css` (`@theme inline`), so

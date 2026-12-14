@@ -13,7 +13,7 @@
 | Layer | Technology | Version |
 |-------|-----------|---------|
 | Framework | Next.js (App Router) | 16.x — read `AGENTS.md` first |
-| Language | TypeScript | 5.x |
+| Language | TypeScript | 7.x (`tsc`), with the 6.x API aliased as `typescript` for typescript-eslint and Next |
 | Styling | Tailwind CSS | 4.x |
 | UI Components | shadcn/ui | latest |
 | State Management | Zustand | 5.x |
@@ -21,7 +21,7 @@
 | Real-time | Supabase Realtime (WebSocket channels) | - |
 | Auth | Supabase Auth (Discord login, required; anonymous only on the mock; no email) | - |
 | File Storage | Supabase Storage (images) | - |
-| Testing | Vitest | 3.x |
+| Testing | Vitest | 5.x |
 | Hosting | Cloudflare Workers (OpenNext), deployed by GitHub Actions on push to `master` | - |
 
 Versions follow `package.json`; the reasons for the stack are in the decision index below.
