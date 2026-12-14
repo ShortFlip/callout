@@ -110,6 +110,8 @@ Running locally, type check, lint and migrations: `README.md`.
 
 A push to `master` deploys to Cloudflare Workers through `.github/workflows/deploy.yml`; PRs run the same gates plus a dry run. Never Cloudflare Pages, and never a local `cf:deploy` without `keep_vars` in `wrangler.toml`. Details: README "Deployment".
 
+Dependabot's minor and patch PRs merge and deploy themselves once CI passes (`.github/workflows/dependabot-automerge.yml`); majors stay open for a person.
+
 ---
 
 ## Testing
