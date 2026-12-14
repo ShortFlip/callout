@@ -22,6 +22,19 @@ import type { Room, RoomSettings, GameStartedPayload } from '@/types/game';
 import type { PresencePlayer, ConnectionState } from '@/hooks/useRealtimeRoom';
 import type { CardTemplate } from '@/types/card';
 
+/** One card template, retried on a flaky read. Holds no React state. */
+function readTemplate(templateId: string) {
+  return retryRead(async () => {
+    const { data, error } = await createClient()
+      .from('card_templates')
+      .select('*')
+      .eq('id', templateId)
+      .single();
+    if (error) throw error;
+    return data;
+  });
+}
+
 interface GameLobbyProps {
   room: Room;
   currentPlayerId: string;
@@ -47,25 +60,24 @@ export function GameLobby({
   // Tonight's card for the preview and the Rules board line. Start re-reads it
   // anyway, so a card edited while everyone waits still plays as edited.
   // Also Try Again's handler, so it lives outside the effect.
-  const loadTemplate = useCallback(async (templateId: string, isCurrent: () => boolean = () => true) => {
-    try {
-      const data = await retryRead(async () => {
-        const { data, error } = await createClient()
-          .from('card_templates')
-          .select('*')
-          .eq('id', templateId)
-          .single();
-        if (error) throw error;
-        return data;
-      });
-      if (!isCurrent()) return;
-      setTemplate(data);
-      setTemplateFailed(false);
-    } catch (error) {
-      console.error('Failed to load the lobby card:', error);
-      if (isCurrent()) setTemplateFailed(true);
-    }
-  }, []);
+  const loadTemplate = useCallback(
+    (templateId: string, isCurrent: () => boolean = () => true) =>
+      // State is set only in the promise callbacks: the lint rule
+      // react-hooks/set-state-in-effect flags a function the effect calls that
+      // sets state in its own body, even after an await.
+      readTemplate(templateId).then(
+        (data) => {
+          if (!isCurrent()) return;
+          setTemplate(data);
+          setTemplateFailed(false);
+        },
+        (error: unknown) => {
+          console.error('Failed to load the lobby card:', error);
+          if (isCurrent()) setTemplateFailed(true);
+        },
+      ),
+    [],
+  );
 
   useEffect(() => {
     if (!room.template_id) return;

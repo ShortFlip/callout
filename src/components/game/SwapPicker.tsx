@@ -83,13 +83,23 @@ export function SwapPicker({ pending, onClose, onLoadPlan, onSwap }: SwapPickerP
   const dropId = pending?.drop.gameTagId;
   const targetId = pending?.target.gameTagId;
 
+  // A new direction (or Try Again) starts from a blank, loading dialog. This
+  // is reset during render, not in the effect below, so the stale plan never
+  // paints for a frame and React skips the cascading re-render an effect
+  // setState would cause (react-hooks/set-state-in-effect).
+  const loadKey = `${dropId}|${targetId}|${attempt}`;
+  const [loadedKey, setLoadedKey] = useState(loadKey);
+  if (loadedKey !== loadKey) {
+    setLoadedKey(loadKey);
+    setLoad({ status: 'loading' });
+    setPicks([]);
+  }
+
   useEffect(() => {
     if (!dropId || !targetId) return;
     // A stale answer (the host closed and reopened another direction) must not
     // land in the new dialog.
     let current = true;
-    setLoad({ status: 'loading' });
-    setPicks([]);
     loadPlanRef.current(dropId, targetId).then(
       (plan) => { if (current) setLoad({ status: 'ready', plan }); },
       (error: unknown) => {
