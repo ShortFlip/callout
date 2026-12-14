@@ -1,0 +1,64 @@
+# Merges Dependabot's minor and patch updates once CI is green, then deploys.
+# Majors are left open for a person: they are where code changes come from.
+#
+# Two jobs, because no single trigger can do both halves:
+# - `classify` runs on the PR itself, where dependabot/fetch-metadata can read
+#   the update type, and labels safe PRs `automerge`.
+# - `merge` runs after the deploy workflow's PR run finishes. It merges only a
+#   labeled PR whose CI passed on the exact commit that is still its head.
+#
+# Why the merge dispatches the deploy itself: a push made with GITHUB_TOKEN
+# never triggers other workflows (GitHub's guard against loops), so the merge
+# alone would leave the live Worker on the old dependencies. workflow_dispatch
+# is the one event GITHUB_TOKEN is allowed to trigger.
+name: Dependabot auto-merge
+
+on:
+  pull_request:
+  workflow_run:
+    workflows: ['Deploy to Cloudflare Workers']
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  classify:
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@v3
+      # A grouped PR reports its largest change, so one major inside a group
+      # keeps the whole group manual.
+      - if: steps.meta.outputs.update-type != 'version-update:semver-major'
+        run: gh pr edit "$PR" --repo "$REPO" --add-label automerge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+
+  merge:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge if labeled, then deploy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number,author,labels \
+            --jq '.[] | select(.author.login == "app/dependabot") | select(any(.labels[]; .name == "automerge")) | .number')
+          if [ -z "$pr" ]; then echo "No open, labeled Dependabot PR for $BRANCH; leaving it."; exit 0; fi
+          # --match-head-commit refuses the merge if Dependabot pushed again
+          # (a rebase) after this CI run, so only tested code merges.
+          gh pr merge "$pr" --repo "$REPO" --squash --delete-branch --match-head-commit "$SHA"
+          gh workflow run deploy.yml --repo "$REPO" --ref master

@@ -8,6 +8,9 @@ on:
     branches: [master]
   pull_request:
     branches: [master]
+  # Dispatched by dependabot-automerge.yml after it merges: its GITHUB_TOKEN
+  # merge cannot trigger the push event above.
+  workflow_dispatch:
 
 # One run per ref. A new push to a PR cancels its stale run, but a master
 # deploy is never cancelled mid-flight: a half-finished `wrangler deploy` is
@@ -64,7 +67,7 @@ jobs:
         run: npx wrangler deploy --dry-run --outdir .wrangler/dry-run
 
       - name: Deploy
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         # SUPABASE_URL / SUPABASE_ANON_KEY are runtime vars for the keepalive
         # Cron handler, which can't see the build-time NEXT_PUBLIC_* copies.
         # They go in as --var rather than wrangler.toml because this repo is
