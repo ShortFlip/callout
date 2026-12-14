@@ -43,6 +43,6 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^3.2.7",
-    "wrangler": "^4.138.0"
+    "wrangler": "^4.173.1"
   }
 }
