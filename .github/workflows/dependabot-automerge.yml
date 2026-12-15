@@ -1,13 +1,15 @@
-# Merges Dependabot's minor and patch updates once CI is green, then deploys.
+# Merges Dependabot's minor and patch updates once CI is green.
 # Majors are left open for a person: they are where code changes come from.
 #
 # Two jobs, because no single trigger can do both halves:
 # - `classify` runs on the PR itself, where dependabot/fetch-metadata can read
-#   the update type, and labels safe PRs `automerge`.
-# - `merge` runs after the deploy workflow's PR run finishes. It merges only a
-#   labeled PR whose CI passed on the exact commit that is still its head.
+#   the update type, and labels safe PRs `automerge` (and unlabels a PR that
+#   Dependabot later widens to a major).
+# - `merge` runs each time a watched CI workflow finishes on a PR. It merges
+#   only a labeled PR whose watched runs on the exact head commit all passed.
+#   A workflow whose path filter skipped the PR has no run and is not waited on.
 #
-# Why the merge dispatches the deploy itself: a push made with GITHUB_TOKEN
+# Why the merge dispatches deploy.yml itself: a push made with GITHUB_TOKEN
 # never triggers other workflows (GitHub's guard against loops), so the merge
 # alone would leave the live Worker on the old dependencies. workflow_dispatch
 # is the one event GITHUB_TOKEN is allowed to trigger.
@@ -24,6 +26,11 @@ permissions:
   pull-requests: write
   actions: write
 
+# Two watched workflows finishing together must not both try the merge.
+concurrency:
+  group: dependabot-automerge-${{ github.event.workflow_run.head_branch || github.head_ref }}
+  cancel-in-progress: false
+
 jobs:
   classify:
     if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
@@ -33,12 +40,18 @@ jobs:
         uses: dependabot/fetch-metadata@v3
       # A grouped PR reports its largest change, so one major inside a group
       # keeps the whole group manual.
-      - if: steps.meta.outputs.update-type != 'version-update:semver-major'
-        run: gh pr edit "$PR" --repo "$REPO" --add-label automerge
+      - name: Label minor and patch, unlabel major
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+        run: |
+          if [ "$UPDATE_TYPE" = "version-update:semver-major" ]; then
+            gh pr edit "$PR" --repo "$REPO" --remove-label automerge || true
+          else
+            gh pr edit "$PR" --repo "$REPO" --add-label automerge
+          fi
 
   merge:
     if: >-
@@ -48,7 +61,7 @@ jobs:
       startsWith(github.event.workflow_run.head_branch, 'dependabot/')
     runs-on: ubuntu-latest
     steps:
-      - name: Merge if labeled, then deploy
+      - name: Merge if labeled and every watched run passed
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -58,6 +71,13 @@ jobs:
           pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number,author,labels \
             --jq '.[] | select(.author.login == "app/dependabot") | select(any(.labels[]; .name == "automerge")) | .number')
           if [ -z "$pr" ]; then echo "No open, labeled Dependabot PR for $BRANCH; leaving it."; exit 0; fi
+          # One line per watched run on this commit: name, status, conclusion.
+          runs=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
+            --jq '.workflow_runs[] | select(.name | IN("Deploy to Cloudflare Workers")) | [.name, .status, .conclusion] | @tsv')
+          echo "$runs"
+          if printf '%s\n' "$runs" | awk -F'\t' '$2 != "completed" || $3 != "success"' | grep -q .; then
+            echo "A watched run is unfinished or failed; the last one to finish decides."; exit 0
+          fi
           # --match-head-commit refuses the merge if Dependabot pushed again
           # (a rebase) after this CI run, so only tested code merges.
           gh pr merge "$pr" --repo "$REPO" --squash --delete-branch --match-head-commit "$SHA"
