@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { withRetry, retryRead, ReadFailedError, type Attempt } from '../retry';
+import { createWaker, retryUntilLanded, withRetry, retryRead, ReadFailedError, type Attempt } from '../retry';
 
 const NO_WAIT = [0, 0, 0];
 
@@ -55,6 +55,51 @@ describe('retryRead', () => {
     const read = vi.fn(async () => { throw new Error('offline'); });
     await expect(retryRead(read, [0])).rejects.toBeInstanceOf(ReadFailedError);
     expect(read).toHaveBeenCalledTimes(2);
+    errors.mockRestore();
+  });
+});
+
+describe('retryUntilLanded', () => {
+  it('keeps going past the last delay, warning once, until the write lands', async () => {
+    // The audit's High: withRetry gave up and nothing saved the bingo again.
+    let calls = 0;
+    const onStuck = vi.fn();
+    const wasStuck = await retryUntilLanded(async () => ++calls > 10, createWaker(), onStuck, NO_WAIT);
+    expect(wasStuck).toBe(true);
+    expect(calls).toBe(11);
+    expect(onStuck).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing about a blip', async () => {
+    let calls = 0;
+    const onStuck = vi.fn();
+    expect(await retryUntilLanded(async () => ++calls > 1, createWaker(), onStuck, NO_WAIT)).toBe(false);
+    expect(onStuck).not.toHaveBeenCalled();
+  });
+
+  it('tries again at once when woken, instead of waiting out the delay', async () => {
+    const waker = createWaker();
+    let online = false;
+    const attempt = vi.fn(async () => online);
+    const saving = retryUntilLanded(attempt, waker, () => {}, [60_000]);
+    await vi.waitFor(() => expect(attempt).toHaveBeenCalledTimes(1));
+    online = true;
+    // The first wait starts a microtask after the attempt resolves.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    waker.wake();
+    await saving;
+    expect(attempt).toHaveBeenCalledTimes(2);
+  });
+
+  it('aborts an attempt that hangs and tries again', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let calls = 0;
+    await retryUntilLanded((signal) => {
+      calls++;
+      if (calls > 1) return Promise.resolve(true);
+      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
+    }, createWaker(), () => {}, NO_WAIT, 5);
+    expect(calls).toBe(2);
     errors.mockRestore();
   });
 });

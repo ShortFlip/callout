@@ -1,0 +1,283 @@
+// Plays real multi-window games against `npm run dev:mock` and prints
+// `GATE <name>: PASS/FAIL`. Exits 1 if any gate fails.
+//
+// Why: the unit tests never open a browser or a realtime channel. These are the
+// games that lost a board, a bingo or a round in the 2026-12-24 audit, plus a
+// whole ordinary night. Start the mock with MOCK_FRIENDS_ONLINE=0.
+//
+// Every address here is loopback, so this can only ever touch the mock.
+
+import { execSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { BROWSER_IDS, IDS } from '../mock-supabase/fixtures.mjs';
+
+const APP = `http://localhost:${process.env.MOCK_NEXT_PORT ?? '3123'}`;
+const DB = 'http://127.0.0.1:54399';
+
+// Playwright comes from the global @playwright/cli, so the app gains no dependency.
+const globalModules = execSync('npm root -g', { encoding: 'utf8' }).trim();
+const { chromium } = createRequire(path.join(globalModules, '@playwright', 'cli', 'package.json'))('playwright');
+
+const SEATS = Object.entries(BROWSER_IDS).map(([key, browserId]) => ({ browserId, playerId: IDS[key] }));
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function until(check, ms = 15_000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await check()) return true;
+    await sleep(200);
+  }
+  return false;
+}
+
+let failed = false;
+function gate(name, ok, detail) {
+  if (!ok) failed = true;
+  console.log(`GATE ${name}: ${ok ? 'PASS' : 'FAIL'}${detail === undefined ? '' : ` ${JSON.stringify(detail)}`}`);
+}
+
+async function rest(query, init = {}) {
+  const res = await fetch(`${DB}/rest/v1/${query}`, {
+    ...init,
+    headers: { 'content-type': 'application/json', prefer: 'return=representation' },
+  });
+  return res.json();
+}
+
+/** A new lobby hosted by seat 0, copied from the fixture game's settings. */
+async function makeRoom() {
+  const [fixture] = await rest('rooms?select=*&join_code=eq.GAME22');
+  const code = Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ'[Math.floor(Math.random() * 23)]).join('');
+  const { template_id, settings, host_id } = fixture;
+  const [room] = await rest('rooms', {
+    method: 'POST',
+    body: JSON.stringify({ template_id, settings, host_id, join_code: code, name: 'Gate', status: 'waiting' }),
+  });
+  return room;
+}
+
+const roundsOf = (room) => rest(`games?select=id,round_number,status&room_id=eq.${room.id}&order=round_number.asc`);
+async function rowOf(room, seat, roundNumber = 1) {
+  const game = (await roundsOf(room)).find((g) => g.round_number === roundNumber);
+  const rows = await rest(`game_players?select=marks,won&game_id=eq.${game.id}&player_id=eq.${SEATS[seat].playerId}`);
+  return { marks: rows[0]?.marks.length ?? null, won: rows[0]?.won ?? null, round: game.status };
+}
+
+const browser = await chromium.launch();
+
+/** One window signed in as a seat, whose network a gate can cut, hang or intercept. */
+async function openWindow(seat, room) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const w = { online: true, socketUp: true, hang: false, intercept: null, errors: [] };
+  const sockets = new Set();
+  await context.addInitScript((id) => localStorage.setItem('callout:browser_id', id), SEATS[seat].browserId);
+  await context.routeWebSocket(/:54399\//, (ws) => {
+    if (!w.online || !w.socketUp) return void ws.close();
+    ws.connectToServer();
+    sockets.add(ws);
+  });
+  await context.route(/:54399\/rest\//, async (route) => {
+    if (w.hang) return; // never answered: a connection that died without closing
+    if (!w.online || (await w.intercept?.(route.request())) === 'fail') return route.abort();
+    return route.continue();
+  });
+  const page = await context.newPage();
+  page.on('pageerror', (err) => w.errors.push(err.message));
+  const closeSockets = () => {
+    for (const ws of sockets) ws.close();
+    sockets.clear();
+  };
+  Object.assign(w, {
+    page,
+    goOffline: () => { w.online = false; closeSockets(); },
+    goOnline: () => { w.online = true; },
+    dropSocket: () => { w.socketUp = false; closeSockets(); },
+    restoreSocket: () => { w.socketUp = true; },
+    store: () => page.evaluate(() => {
+      const s = window.__callout?.getState();
+      return { round: s?.roundNumber ?? 0, marks: s?.myMarks.length ?? 0, winners: s?.winners.length ?? 0, others: Object.values(s?.others ?? {}).map((o) => o.marks.length) };
+    }),
+    squares: () => page.locator('.call-flip button').count(),
+    tap: async (...cells) => {
+      for (const cell of cells) await page.locator('.call-flip button').nth(cell).click({ timeout: 10_000 });
+    },
+    ready: () => page.locator('.call-flip button').first().waitFor({ timeout: 45_000 }),
+    button: (name) => page.getByRole('button', { name }).first(),
+    toasts: () => page.locator('[data-sonner-toast]').allInnerTexts(),
+  });
+  await page.goto(`${APP}/room/${room.join_code}`);
+  return w;
+}
+
+async function startGame(seats) {
+  const room = await makeRoom();
+  const windows = await Promise.all(seats.map((seat) => openWindow(seat, room)));
+  await windows[0].button('Start Game').click({ timeout: 45_000 });
+  await Promise.all(windows.map((w) => w.ready()));
+  await sleep(1500);
+  return { room, windows };
+}
+
+const isProfileRead = (req) => req.method() === 'GET' && /game_players/.test(req.url()) && /display_name/.test(req.url());
+
+const GAMES = {
+  async 'ordinary night'() {
+    const { room, windows: [host, a, b] } = await startGame([0, 1, 2]);
+    await Promise.all([a.tap(0, 1), b.tap(8)]);
+    const late = await openWindow(3, room);
+    await late.ready();
+    gate('late joiner sees marks', await until(async () => (await late.store()).others.includes(2)));
+    await sleep(900);
+    await a.page.reload();
+    await a.ready();
+    gate('refresh keeps marks', (await a.store()).marks === 2, await a.store());
+    await a.tap(2, 3, 4);
+    await b.tap(0, 1, 2, 3, 4);
+    const all = [host, a, b, late];
+    const every = async (check) => (await Promise.all(all.map((w) => w.store()))).every(check);
+    gate('both bingos on every screen', await until(() => every((s) => s.winners === 2)));
+    await a.page.reload();
+    await a.ready();
+    await sleep(1500);
+    const saved = await rowOf(room, 1);
+    gate('winner refreshes and still wins', (await a.store()).winners === 2 && saved.won && saved.marks === 5, saved);
+    await host.button(/New Round/).click();
+    gate('new round on every screen', await until(() => every((s) => s.round === 2 && s.marks === 0)));
+    await sleep(1600);
+    await host.button(/End Night/).click();
+    const confirm = host.page.getByRole('dialog').getByRole('button', { name: /End/ });
+    await sleep(500);
+    if (await confirm.count()) await confirm.first().click();
+    gate('end night on every screen', await until(async () => (await Promise.all(all.map((w) => w.squares()))).every((n) => n === 0)));
+    gate('no page errors', all.every((w) => w.errors.length === 0), all.flatMap((w) => w.errors));
+  },
+
+  async 'bingo in a 24s outage'() {
+    const { room, windows: [friend, player] } = await startGame([0, 1]);
+    await player.tap(0);
+    await sleep(900);
+    player.goOffline();
+    await player.tap(1, 2, 3, 4);
+    await sleep(24_000);
+    player.goOnline();
+    gate('bingo from a 24s outage is saved', await until(async () => {
+      const row = await rowOf(room, 1);
+      return row.won && row.marks === 5 && row.round === 'won';
+    }), await rowOf(room, 1));
+    // Past the 20.5s grace after which a friend's screen drops an unsaved win.
+    await sleep(23_000);
+    const seen = await friend.store();
+    gate('friend still shows that bingo', seen.winners === 1 && seen.others[0] === 5, seen);
+    await player.page.reload();
+    await player.ready();
+    gate('refresh after the outage keeps the board', (await player.store()).marks === 5, await player.store());
+  },
+
+  async 'bingo taken back in an outage'() {
+    const { room, windows: [friend, player] } = await startGame([0, 2]);
+    player.goOffline();
+    await player.tap(0, 1, 2, 3, 4);
+    await sleep(18_000);
+    await player.tap(4);
+    player.goOnline();
+    await sleep(12_000);
+    const row = await rowOf(room, 2);
+    gate('bingo taken back offline stays taken back', !row.won && row.marks === 4 && (await friend.store()).winners === 0, row);
+  },
+
+  async 'host moves on during an outage'() {
+    const { room, windows: [host, player] } = await startGame([0, 3]);
+    player.goOffline();
+    await player.tap(0, 1, 2, 3, 4);
+    await sleep(17_000);
+    await host.button(/New Round/).click();
+    await sleep(1000);
+    player.goOnline();
+    gate('offline bingo still counts after New Round', await until(async () => {
+      const row = await rowOf(room, 3);
+      return row.won && row.marks === 5 && row.round === 'won';
+    }), await rowOf(room, 3));
+    gate('and the player joins the new round', await until(async () => (await player.store()).round === 2 && (await player.store()).marks === 0));
+  },
+
+  async 'requests that never answer'() {
+    const { room, windows: [, player] } = await startGame([0, 1]);
+    player.hang = true;
+    await player.tap(0, 1);
+    await sleep(3000);
+    player.hang = false;
+    gate('a hung save is abandoned and retried', await until(async () => (await rowOf(room, 1)).marks === 2, 20_000), await rowOf(room, 1));
+  },
+
+  async 'slow refresh'() {
+    const { room, windows: [, player] } = await startGame([0, 2]);
+    await player.tap(0, 1, 2, 6, 7, 8);
+    await sleep(1200);
+    player.intercept = async (req) => { if (isProfileRead(req)) await sleep(4000); };
+    await player.page.reload();
+    await sleep(2500);
+    const early = await player.squares();
+    await player.ready();
+    const shown = (await player.store()).marks;
+    await player.tap(20);
+    await sleep(1500);
+    gate('slow refresh never shows an empty board', early === 0 && shown === 6, { early, shown });
+    gate('a tap after a slow refresh keeps the rest', (await rowOf(room, 2)).marks === 7, await rowOf(room, 2));
+  },
+
+  async 'failed refresh'() {
+    const { room, windows: [, player] } = await startGame([0, 3]);
+    await player.tap(0, 1, 2, 6, 7, 8);
+    await sleep(1200);
+    player.intercept = async (req) => (isProfileRead(req) ? 'fail' : null);
+    await player.page.reload();
+    const retry = player.button('Try Again');
+    const offered = await retry.waitFor({ timeout: 80_000 }).then(() => true, () => false);
+    gate('failed refresh offers Try Again, not an empty board', offered && (await player.squares()) === 0);
+    player.intercept = null;
+    if (offered) await retry.click();
+    await player.ready();
+    gate('Try Again brings the board back', (await player.store()).marks === 6 && (await rowOf(room, 3)).marks === 6);
+  },
+
+  async 'start fails halfway'() {
+    const room = await makeRoom();
+    const [host, friend] = await Promise.all([openWindow(0, room), openWindow(1, room)]);
+    let failures = 1;
+    host.intercept = async (req) => (req.method() === 'PATCH' && /\/rooms/.test(req.url()) && failures-- > 0 ? 'fail' : null);
+    await host.button('Start Game').click({ timeout: 45_000 });
+    await sleep(4000);
+    await host.button('Start Game').click();
+    const playing = await until(async () => (await host.squares()) > 0 && (await friend.squares()) > 0);
+    gate('Start works after a half-finished Start', playing && (await roundsOf(room)).length === 1, await roundsOf(room));
+    await friend.tap(3);
+    gate('and marks reach the host', await until(async () => (await host.store()).others.includes(1)));
+  },
+
+  async 'New Round while reconnecting'() {
+    const { room, windows: [host, friend] } = await startGame([0, 2]);
+    host.dropSocket();
+    await sleep(800);
+    await host.button(/New Round/).click();
+    const moved = await until(async () => (await host.store()).round === 2, 3000);
+    await host.button(/New Round|Starting/).click({ timeout: 500 }).catch(() => {}); // disabled: expected to refuse
+    await sleep(3000);
+    const rounds = await roundsOf(room);
+    gate('New Round while reconnecting moves the host, once', moved && rounds.length === 2, rounds.map((r) => r.status));
+    host.restoreSocket();
+    await sleep(9000);
+    const [h, f] = [await host.store(), await friend.store()];
+    gate('host and friend end on the same round', h.round === 2 && f.round === 2, { host: h.round, friend: f.round });
+  },
+};
+
+await Promise.all(Object.entries(GAMES).map(async ([name, play]) => {
+  try {
+    await play();
+  } catch (err) {
+    gate(name, false, { error: err.message.split('\n')[0] });
+  }
+}));
+await browser.close();
+process.exit(failed ? 1 : 0);

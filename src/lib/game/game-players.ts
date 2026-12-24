@@ -7,6 +7,25 @@ import { checkWin, freeIndexOf } from './win-detection';
 import { staleWinnerIds } from './retract';
 import { CATCH_UP_WINNER_GRACE_MS, readMayOverwrite, type CatchUpGuard } from '@/lib/realtime/catch-up';
 
+/** One read of every player's row in a round. Null when it failed (logged here). */
+export async function readGamePlayers(supabase: SupabaseClient<Database>, gameId: string) {
+  // The FK hint disambiguates the join: game_players references players twice
+  // is not the case today, but naming the constraint keeps this stable if it
+  // ever gains a second player reference. `games(win_pattern)` rides along so
+  // replayed winners get the round's pattern without a second query.
+  const { data, error } = await supabase
+    .from('game_players')
+    .select('player_id, card_data, marks, won, finish_position, players!game_players_player_id_fkey(display_name, avatar_url), games!game_players_game_id_fkey(win_pattern)')
+    .eq('game_id', gameId);
+  if (error) {
+    console.error('Failed to load other players:', error);
+    return null;
+  }
+  return data ?? [];
+}
+
+export type GamePlayerRow = NonNullable<Awaited<ReturnType<typeof readGamePlayers>>>[number];
+
 /**
  * Read every player's row for a round out of the database and push it into
  * the store: other players' boards into `others`, and every winner (ourselves
@@ -38,8 +57,9 @@ import { CATCH_UP_WINNER_GRACE_MS, readMayOverwrite, type CatchUpGuard } from '@
  * them, and a heard retraction is not undone by a row whose `won = false`
  * write is still landing. Without it every field is taken from the DB.
  *
- * Returns false when the read failed, so a caller that must not act on a
- * partial picture (the rejoin path, before it restores marks) can retry.
+ * Returns false when the read failed. The rejoin path uses the two halves
+ * (readGamePlayers, applyGamePlayers) itself, so nothing shows until all of it
+ * has been read.
  */
 export async function loadGamePlayers(
   supabase: SupabaseClient<Database>,
@@ -51,17 +71,8 @@ export async function loadGamePlayers(
     catchUp,
   }: { quiet?: boolean; includeMyCard?: boolean; catchUp?: CatchUpGuard } = {},
 ): Promise<boolean> {
-  // The FK hint disambiguates the join: game_players references players twice
-  // is not the case today, but naming the constraint keeps this stable if it
-  // ever gains a second player reference. `games(win_pattern)` rides along so
-  // replayed winners get the round's pattern without a second query.
-  const { data, error } = await supabase
-    .from('game_players')
-    .select('player_id, card_data, marks, won, finish_position, players!game_players_player_id_fkey(display_name, avatar_url), games!game_players_game_id_fkey(win_pattern)')
-    .eq('game_id', gameId);
-
-  if (error) {
-    console.error('Failed to load other players:', error);
+  const rows = await readGamePlayers(supabase, gameId);
+  if (!rows) {
     // Generic copy — never surface raw DB error text. The store is left as it
     // was so a transient failure doesn't wipe boards we already have. A caller
     // that retries passes `quiet` and does its own single warning.
@@ -69,12 +80,24 @@ export async function loadGamePlayers(
     return false;
   }
 
+  applyGamePlayers(rows, gameId, selfPlayerId, { includeMyCard, catchUp });
+  return true;
+}
+
+/**
+ * Put rows from readGamePlayers into the store, synchronously, so a rejoin can
+ * land them together with the round, card and marks (no half-restored board).
+ */
+export function applyGamePlayers(
+  rows: GamePlayerRow[],
+  gameId: string,
+  selfPlayerId: string,
+  { includeMyCard = false, catchUp }: { includeMyCard?: boolean; catchUp?: CatchUpGuard } = {},
+): void {
   const store = useGameStore.getState();
   // A slow read can land after the host has already started the next round;
   // its boards and winners belong to the old round and must not leak in.
-  if (store.gameId !== gameId) return true;
-
-  const rows = data ?? [];
+  if (store.gameId !== gameId) return;
 
   // Winners first, in finishing order, so the rail's gold cards and the banner
   // agree with the DB even for a tab that missed every bingo_confirmed.
@@ -167,5 +190,4 @@ export async function loadGamePlayers(
     // An empty or missing row is "not written yet", never "my card is blank".
     if (Array.isArray(ownCard) && ownCard.length > 0) store.setMyCard(ownCard);
   }
-  return true;
 }

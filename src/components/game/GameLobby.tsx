@@ -8,8 +8,7 @@ import { CardPreview } from '@/components/board/CardPreview';
 import { CardSplitWords } from '@/components/library/CardSplitWords';
 import { PlayerAvatar } from '@/components/ui/PlayerAvatar';
 import { createClient } from '@/lib/supabase/client';
-import { buildGameSetup } from '@/lib/game/game-setup';
-import { createRound } from '@/lib/game/create-round';
+import { startFirstRound } from '@/lib/game/create-round';
 import { loadCoPlayerRecords } from '@/lib/game/co-players';
 import { cardSplit } from '@/lib/library/hosting';
 import { formatPattern } from '@/lib/achievements';
@@ -123,9 +122,8 @@ export function GameLobby({
 
       if (templateError || !template) throw templateError ?? new Error('Template not found');
 
-      // Shared bootstrap: item filter + settings parse + call list (see game-setup.ts)
-      const setup = buildGameSetup(template, room.settings);
-      const payload = await createRound(supabase, room.id, 1, setup);
+      // Picks up the round an earlier, half-finished press left behind.
+      const payload = await startFirstRound(supabase, room.id, template, room.settings);
 
       // Update room status to 'playing'. Clients transition via the game_started
       // broadcast below; a client that missed it (slept tab) also picks the
@@ -133,7 +131,7 @@ export function GameLobby({
       const { error: roomError } = await supabase.from('rooms').update({ status: 'playing' }).eq('id', room.id);
       if (roomError) throw roomError;
 
-      // Broadcast game_started — all clients (including host via self:true) initialize state
+      // This tab moves onto the board, then game_started moves everyone else.
       await onStartGame(payload);
     } catch (err) {
       console.error('Failed to start game:', err);

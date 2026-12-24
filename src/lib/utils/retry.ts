@@ -40,6 +40,79 @@ export async function withRetry<T>(
 }
 
 /**
+ * One attempt may hang on a connection that died without closing, and no wake
+ * signal can free a request that never answers. Past this it is aborted and
+ * tried again.
+ */
+export const ATTEMPT_TIMEOUT_MS = 10_000;
+
+/** Lets a waiting retry loop be told "try now" when the connection returns. */
+export interface Waker {
+  /** Sleep for `ms`, or until the next `wake()`. */
+  wait: (ms: number) => Promise<void>;
+  /** End every current wait at once. */
+  wake: () => void;
+}
+
+export function createWaker(): Waker {
+  const waiting = new Set<() => void>();
+  return {
+    wait: (ms) => new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        waiting.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      waiting.add(done);
+    }),
+    wake: () => {
+      for (const done of [...waiting]) done();
+    },
+  };
+}
+
+/**
+ * Keep trying a write until it lands, for the two things a player must never
+ * lose: their marks and their win. withRetry gives up after ~15 s, and nothing
+ * saved again when a longer outage ended, so a bingo made during one was
+ * announced and then vanished (audit 2026-12-24).
+ *
+ * Runs through `delays`, then repeats the last one for as long as the tab is
+ * open. `onStuck` fires once, when the first run of delays is used up. An
+ * attempt that no longer matters (the round moved on) ends the loop by
+ * reporting ok. Resolves true if it had been stuck, so the caller can take its
+ * warning back.
+ */
+export async function retryUntilLanded(
+  attempt: (signal: AbortSignal) => Promise<boolean>,
+  waker: Waker,
+  onStuck: () => void,
+  delays: readonly number[] = RETRY_DELAYS_MS,
+  timeoutMs: number = ATTEMPT_TIMEOUT_MS,
+): Promise<boolean> {
+  let stuck = false;
+  for (let tries = 0; ; tries++) {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), timeoutMs);
+    let landed = false;
+    try {
+      landed = await attempt(abort.signal);
+    } catch (err) {
+      console.error('Save threw:', err);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (landed) return stuck;
+    if (tries >= delays.length && !stuck) {
+      stuck = true;
+      onStuck();
+    }
+    await waker.wait(delays[Math.min(tries, delays.length - 1)]);
+  }
+}
+
+/**
  * A page's own read gets one more try before it says "couldn't load". Only
  * one, and short: supabase-js already retries a GET three times (~7 s) on a
  * 503/520 or a network error, so this layer only covers what it does not

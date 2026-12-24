@@ -99,7 +99,8 @@ a Cloudflare tunnel was dropped in favour of Workers.
   room codes for Lobby, game, Swap, win and Game Over). Every visual check uses
   it, with anonymous play switched on (`.env.mock`), since the mock has no OAuth;
   a plain `npm run dev` shows the Discord sign-in wall against the LIVE project.
-- **Live gates (in place, not in CI):** each phase is proved against two real
-  browser contexts via `.playwright-mcp/pw.cjs` (a CDP driver) pointed at the dev
-  server, printing `GATE <name>: PASS/FAIL` lines.
+- **Game gate (run by hand, not in CI):** with `npm run dev:mock` running and
+  `@playwright/cli` installed globally, `node scripts/gates/boards-and-rounds.mjs`
+  plays several games at once in 2 to 4 browser windows and prints
+  `GATE <name>: PASS/FAIL` lines. Set `MOCK_FRIENDS_ONLINE=0` on the mock first.
 - **Not done:** component tests, and a scripted end-to-end run in CI.
