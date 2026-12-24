@@ -2,16 +2,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
-import { generateCard } from '@/lib/game/shuffle';
+import { enterRound } from '@/lib/game/enter-round';
 import { loadGamePlayers } from '@/lib/game/game-players';
 import { useGameStore } from '@/stores/gameStore';
 import { enqueuePending, pendingKey, shouldFlushPending, type PendingBroadcast } from '@/lib/realtime/pending-key';
 import { CATCH_UP_INTERVAL_MS } from '@/lib/realtime/catch-up';
 import { createChannelDropper } from '@/lib/realtime/drop-channel';
-import { ensureOwnRow } from '@/lib/game/own-row';
-import { withRetry } from '@/lib/utils/retry';
 import type { Player } from '@/types/player';
 import type { WinPattern, GameStartedPayload } from '@/types/game';
 
@@ -129,7 +126,7 @@ export function useRealtimeRoom(
     roomStatusRef.current = roomStatus;
   }, [roomStatus]);
 
-  const { initGame, setMyCard, setCalledCount, addWinner } = useGameStore();
+  const { setCalledCount, addWinner } = useGameStore();
 
   useEffect(() => {
     if (!player) return;
@@ -244,42 +241,7 @@ export function useRealtimeRoom(
 
         // ── Game events ─────────────────────────────────────────────────────
         .on('broadcast', { event: 'game_started' }, async ({ payload }: { payload: GameStartedPayload }) => {
-          // Already on this round — the DB bootstrap beat the broadcast, or a
-          // queued copy arrived twice. Re-initialising would wipe our marks.
-          if (useGameStore.getState().gameId === payload.gameId) return;
-          initGame(payload);
-          // Generate this player's card from the shared seed + their unique ID
-          const card = generateCard(
-            payload.templateItems,
-            payload.seed,
-            self.id,
-            payload.boardSize,
-            payload.shuffleMode,
-            payload.freeSpace,
-          );
-          setMyCard(card);
-
-          // Persist this player's game_players record: it is what a refresh
-          // restores the board from and what other tabs replay the win from.
-          // Insert-only (ensureOwnRow), so an existing row's marks and win
-          // survive a rejoin or a replayed broadcast. Retried on the shared
-          // backoff, because one lost create used to strand every later write.
-          // A round we have since left (or an unmounted room) stops retrying.
-          const created = await withRetry<null>(async () => {
-            if (cancelled || useGameStore.getState().gameId !== payload.gameId) return { ok: true, value: null };
-            return (await ensureOwnRow(supabase, { gameId: payload.gameId, playerId: self.id }, card))
-              ? { ok: true, value: null }
-              : { ok: false };
-          });
-          if (!created.ok) {
-            // Generic copy — never surface raw DB error text to players. The
-            // marks save also recreates the row, so this is not the last word.
-            toast.error('Your card could not be saved. Stats may be missing.');
-          }
-          if (cancelled) return;
-          // Read everyone else's rows only after our own row exists, so the
-          // other clients' matching fetches can see us too.
-          await loadGamePlayers(supabase, payload.gameId, self.id);
+          await enterRound(supabase, payload, self.id);
         })
 
         .on('broadcast', { event: 'item_called' }, ({ payload }: { payload: ItemCalledPayload }) => {

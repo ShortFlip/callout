@@ -43,9 +43,10 @@ export async function ensureOwnRow(
   supabase: SupabaseClient<Database>,
   { gameId, playerId }: OwnRowKey,
   card: readonly SquareItem[],
+  signal?: AbortSignal,
 ): Promise<boolean> {
   if (card.length === 0) return false;
-  const { error } = await supabase.from('game_players').upsert(
+  const insert = supabase.from('game_players').upsert(
     {
       game_id: gameId,
       player_id: playerId,
@@ -55,6 +56,7 @@ export async function ensureOwnRow(
     },
     { onConflict: 'game_id,player_id', ignoreDuplicates: true },
   );
+  const { error } = await (signal ? insert.abortSignal(signal) : insert);
   if (error) {
     console.error('Failed to create own game_players row:', error);
     return false;
@@ -68,14 +70,16 @@ async function updateOwnRow(
   supabase: SupabaseClient<Database>,
   { gameId, playerId }: OwnRowKey,
   patch: TablesUpdate<'game_players'>,
+  signal?: AbortSignal,
 ): Promise<UpdateOutcome> {
-  const { data, error } = await supabase
+  const update = supabase
     .from('game_players')
     .update(patch)
     .match({ game_id: gameId, player_id: playerId })
     // Ask for the touched rows back: without it a 0-row update is
     // indistinguishable from a successful one.
     .select('player_id');
+  const { data, error } = await (signal ? update.abortSignal(signal) : update);
   if (error) {
     console.error('Failed to write own game_players row:', error);
     return 'error';
@@ -91,16 +95,18 @@ async function updateOwnRow(
  * everything the patch does not name.
  *
  * Resolves false on any error or if the row still cannot be found, so the
- * caller's retry tries again.
+ * caller's retry tries again. `signal` aborts a request that hangs, so the
+ * caller's retry is not stuck behind it.
  */
 export async function writeOwnRow(
   supabase: SupabaseClient<Database>,
   key: OwnRowKey,
   patch: TablesUpdate<'game_players'>,
   card: readonly SquareItem[],
+  signal?: AbortSignal,
 ): Promise<boolean> {
-  const first = await updateOwnRow(supabase, key, patch);
+  const first = await updateOwnRow(supabase, key, patch, signal);
   if (first !== 'missing') return first === 'landed';
-  if (!(await ensureOwnRow(supabase, key, card))) return false;
-  return (await updateOwnRow(supabase, key, patch)) === 'landed';
+  if (!(await ensureOwnRow(supabase, key, card, signal))) return false;
+  return (await updateOwnRow(supabase, key, patch, signal)) === 'landed';
 }

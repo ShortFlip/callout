@@ -17,7 +17,8 @@ import { generateCard } from '@/lib/game/shuffle';
 import { buildGameSetup } from '@/lib/game/game-setup';
 import { createRound } from '@/lib/game/create-round';
 import { withStylePreset } from '@/lib/card-styles';
-import { loadGamePlayers } from '@/lib/game/game-players';
+import { enterRound } from '@/lib/game/enter-round';
+import { applyGamePlayers, loadGamePlayers, readGamePlayers, type GamePlayerRow } from '@/lib/game/game-players';
 import { planSwap, swapGameSquares, type SwapPlan, type SwapReplacements } from '@/lib/game/swap-games';
 import { seededRng } from '@/lib/game/seed-rng';
 import { loadLibrary } from '@/lib/library/api';
@@ -25,12 +26,15 @@ import { squareFrom } from '@/lib/library/card-draft';
 import { saveLastRoom, clearLastRoom } from '@/lib/utils/last-room';
 import { checkWin, freeIndexOf } from '@/lib/game/win-detection';
 import { shouldRetractWin } from '@/lib/game/retract';
-import { withRetry, RETRY_DELAYS_MS } from '@/lib/utils/retry';
+import { createWaker, retryUntilLanded, withRetry, RETRY_DELAYS_MS } from '@/lib/utils/retry';
 import { resolveRestoredCard, computeBingoTimeMs } from '@/lib/game/restore';
 import { ensureOwnRow, writeOwnRow } from '@/lib/game/own-row';
 import type { Json, Tables } from '@/lib/supabase/types';
 import type { Room, WinPattern, GameStartedPayload } from '@/types/game';
 import type { SquareItem } from '@/types/card';
+
+/** New Round stays disabled at least this long after a click. */
+const NEW_ROUND_HOLD_MS = 1500;
 
 interface RoomClientProps {
   initialRoom: Room;
@@ -116,11 +120,39 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     if (persistMarksTimer.current) clearTimeout(persistMarksTimer.current);
   }, []);
 
+  // Ends the wait of any save still retrying. The network coming back, the tab
+  // waking and the room channel going live all mean "try again now", so an
+  // unsaved board or bingo lands before anyone else's screen drops it.
+  const [saveWaker] = useState(createWaker);
+  useEffect(() => {
+    if (connection === 'live') saveWaker.wake();
+  }, [connection, saveWaker]);
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') saveWaker.wake();
+    };
+    window.addEventListener('online', saveWaker.wake);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('online', saveWaker.wake);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [saveWaker]);
+
   // Win and retraction writes run one after another, never side by side. Each
-  // retries on its own backoff, so unchained a slow win write could land after
+  // retries until it lands, so unchained a slow win write could land after
   // the retraction that followed it and leave the row saying won = true for a
   // win that was taken back (or the reverse for a quick re-win).
   const winWriteChain = useRef<Promise<void>>(Promise.resolve());
+  // Bumped by every claim and every retraction, so a win still being saved can
+  // tell that it no longer stands. Per round: winning the next round must not
+  // cancel the save of a win from the last one.
+  const winClaims = useRef(new Map<string, number>());
+  function bumpWinClaim(gid: string): number {
+    const next = (winClaims.current.get(gid) ?? 0) + 1;
+    winClaims.current.set(gid, next);
+    return next;
+  }
   function queueWinWrite(task: () => Promise<void>) {
     winWriteChain.current = winWriteChain.current
       .then(task)
@@ -282,27 +314,21 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     const template = templateRead.value;
     if (useGameStore.getState().gameId === game.id) return;
 
-    // Our own row, read BEFORE the card is built: its card_data is the card we
-    // were actually marking. maybeSingle() separates the two cases the old
-    // .single() lumped together: `data: null` with no error is a genuine first
-    // join, an error is a failed read and must never lead to a write.
-    const ownRead = await withRetry<{ marks: Json; card_data: Json } | null>(async () => {
-      const { data, error } = await supabase
-        .from('game_players')
-        .select('marks, card_data')
-        .match({ game_id: game.id, player_id: playerId })
-        .maybeSingle();
-      if (error) {
-        console.error('Failed to read own game_players row:', error);
-        return { ok: false };
-      }
-      return { ok: true, value: data };
+    // Every player's row, ours included, read BEFORE anything is shown. The
+    // board used to appear first and its marks a read later, so a tap in
+    // between saved that one square over the whole board (audit 2026-12-24).
+    // Our card_data is the card we were actually marking; no row of ours in a
+    // read that worked is a genuine first join, and a failed read must never
+    // lead to a write.
+    const rowsRead = await withRetry<GamePlayerRow[]>(async () => {
+      const rows = await readGamePlayers(supabase, game.id);
+      return rows ? { ok: true, value: rows } : { ok: false };
     }, RETRY_DELAYS_MS, warnOnce);
-    if (!ownRead.ok) {
+    if (!rowsRead.ok) {
       failRestore("Couldn't restore your board. Try refreshing.");
       return;
     }
-    const ownRow = ownRead.value;
+    const ownRow = rowsRead.value.find((row) => row.player_id === playerId);
     if (useGameStore.getState().gameId === game.id) return;
 
     // Same bootstrap the lobby/new-round paths use, seeded from the existing
@@ -320,6 +346,8 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
       () => generateCard(items, game.seed, playerId, setup.boardSize, setup.shuffleMode, setup.freeSpace),
     );
 
+    // From here to setMyMarks nothing awaits, so the round, card, winners and
+    // marks reach the screen together.
     const { initGame, setMyCard, setCalledCount, setMyMarks } = useGameStore.getState();
 
     initGame({
@@ -345,23 +373,10 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     setCalledCount(game.calls_made);
     setMyCard(restored.card);
 
-    // Restore winners (ourselves included) BEFORE marks — if this player
-    // already won, the winners list and hasClaimed must be populated before
-    // the marks land, or the auto-claim effect in GameView re-fires and
-    // re-writes finish_position. So a failed read here also stops the restore.
-    const othersRead = await withRetry<null>(
-      async () => ((await loadGamePlayers(supabase, game.id, playerId, { quiet: true }))
-        ? { ok: true, value: null }
-        : { ok: false }),
-      RETRY_DELAYS_MS,
-      warnOnce,
-    );
-    if (!othersRead.ok) {
-      toast.error("Couldn't restore this round. Try refreshing.");
-      return;
-    }
-    // The host moved on while we were reading; that round's restore owns the store now.
-    if (useGameStore.getState().gameId !== game.id) return;
+    // Winners (ourselves included) go in BEFORE marks: if this player already
+    // won, hasClaimed must be set before the marks land, or the auto-claim
+    // effect in GameView re-fires and re-writes finish_position.
+    applyGamePlayers(rowsRead.value, game.id, playerId);
 
     if (ownRow) {
       setMyMarks((ownRow.marks ?? []) as number[]);
@@ -403,8 +418,21 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
 
   // ── Event handlers ────────────────────────────────────────────────────────
 
-  async function handleStartGame(payload: Required<GameStartedPayload>) {
+  /**
+   * Move my own screen onto a round I just created, then tell the room. Mine
+   * never waits for the broadcast's echo: mid-reconnect there is none.
+   */
+  async function announceRound(payload: Required<GameStartedPayload>) {
+    if (!player) return;
+    enterRound(createClient(), payload, player.id).catch((err) => console.error('Failed to enter the round:', err));
     await broadcast('game_started', payload as unknown as Record<string, unknown>);
+  }
+
+  async function handleStartGame(payload: Required<GameStartedPayload>) {
+    // The room is 'playing' by now. A retried Start may find this tab already
+    // on the round, where no gameId change is left to trigger the refresh.
+    router.refresh();
+    await announceRound(payload);
   }
 
   // Traditional mode: CallerPanel has already persisted calls_made to the DB —
@@ -452,6 +480,8 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
   async function saveMarks(playerId: string) {
     if (savingMarksRef.current) {
       saveMarksAgainRef.current = true;
+      // A save waiting out its backoff tries again now, with this tap in it.
+      saveWaker.wake();
       return;
     }
     savingMarksRef.current = true;
@@ -470,22 +500,22 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     if (!gid) return;
     const supabase = createClient();
     // Silent retries: a blip is ridden out without a word (never confirm a
-    // mark, DESIGN.md). writeOwnRow proves the row was touched and recreates
-    // a row whose first create was lost, so a save can no longer "succeed"
-    // against nothing.
-    const result = await withRetry<null>(async () => {
-      const { gameId: now, myMarks, myCard } = useGameStore.getState();
-      // The round moved on (or we left the room): this board is gone.
-      if (now !== gid) return { ok: true, value: null };
-      return (await writeOwnRow(supabase, { gameId: gid, playerId }, { marks: myMarks }, myCard))
-        ? { ok: true, value: null }
-        : { ok: false };
-    });
-    if (!result.ok) {
-      // Marks still live in the store, but a refresh would lose them. Generic
-      // copy — never raw DB text.
-      toast.error('Your marks could not be saved. Avoid refreshing.');
-    }
+    // mark, DESIGN.md). Kept up until it lands, because the marks only live in
+    // this tab until then. writeOwnRow proves the row was touched and recreates
+    // a row whose first create was lost.
+    const wasStuck = await retryUntilLanded(
+      async (signal) => {
+        const { gameId: now, myMarks, myCard } = useGameStore.getState();
+        // The round moved on (or we left the room): this board is gone.
+        if (now !== gid) return true;
+        return writeOwnRow(supabase, { gameId: gid, playerId }, { marks: myMarks }, myCard, signal);
+      },
+      saveWaker,
+      // Generic copy, never raw DB text.
+      () => toast.error("Your marks aren't saving. Still trying, so don't refresh."),
+    );
+    // Takes the "don't refresh" back; a save that was never stuck says nothing.
+    if (wasStuck && useGameStore.getState().gameId === gid) toast.success('Your marks are saved again.');
   }
 
   async function handleBingoClaim() {
@@ -523,34 +553,52 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     // Queued behind any retraction still being written (see winWriteChain).
     const playerId = player.id;
     const isFirstWinner = currentWinners.length === 0;
+    const claim = bumpWinClaim(gid);
+    // Taken back while still unsaved: the retraction queued behind this write
+    // records the truth, so stop trying to save the win.
+    const takenBack = () => winClaims.current.get(gid) !== claim;
     queueWinWrite(async () => {
       // writeOwnRow, not a bare update: an update that matches 0 rows reports
       // success, and a win written nowhere is dropped by every other tab once
       // its catch-up grace runs out. A missing row is recreated, then won.
-      const result = await withRetry<null>(async () => (
-        (await writeOwnRow(supabase, { gameId: gid, playerId }, {
-          won: true,
-          marks: myMarks,
-          finish_position: finishPosition,
-          bingo_time_ms: bingoTimeMs,
-        }, myCard))
-          ? { ok: true, value: null }
-          : { ok: false }
-      ));
-      if (!result.ok) toast.error('Your win was announced but not recorded in stats.');
+      const wasStuck = await retryUntilLanded(
+        async (signal) => {
+          if (takenBack()) return true;
+          // The newest marks while this round is on screen: a win that lands
+          // late must not rewind squares marked since.
+          const now = useGameStore.getState();
+          return writeOwnRow(supabase, { gameId: gid, playerId }, {
+            won: true,
+            marks: now.gameId === gid ? now.myMarks : myMarks,
+            finish_position: finishPosition,
+            bingo_time_ms: bingoTimeMs,
+          }, myCard, signal);
+        },
+        saveWaker,
+        () => toast.error("Your win isn't saved yet. Still trying, so keep this tab open."),
+      );
+      if (wasStuck && !takenBack()) toast.success('Your win is saved.');
 
       // Update game status on first winner
       if (!isFirstWinner) return;
-      const statusResult = await withRetry<null>(async () => {
-        const { error } = await supabase.from('games').update({
-          status: 'won',
-          win_pattern: pattern,
-          ended_at: new Date().toISOString(),
-        }).eq('id', gid);
-        if (error) console.error('Failed to update game status:', error);
-        return error ? { ok: false } : { ok: true, value: null };
-      });
-      if (!statusResult.ok) toast.error('Round result could not be saved.');
+      await retryUntilLanded(
+        async (signal) => {
+          if (takenBack()) return true;
+          const { error } = await supabase.from('games').update({
+            status: 'won',
+            win_pattern: pattern,
+            ended_at: new Date().toISOString(),
+          })
+            .eq('id', gid)
+            // Someone else's win got there while mine was waiting: theirs stands.
+            .neq('status', 'won')
+            .abortSignal(signal);
+          if (error) console.error('Failed to update game status:', error);
+          return !error;
+        },
+        saveWaker,
+        () => toast.error("The round's result isn't saved yet. Still trying."),
+      );
     });
 
     // If this can't be sent now, the hook queues it and sends it on the next
@@ -588,25 +636,28 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     removeWinner(playerId);
     setHasClaimed(false);
     const remaining = useGameStore.getState().winners;
+    bumpWinClaim(gid);
+    saveWaker.wake();
 
     queueWinWrite(async () => {
       const supabase = createClient();
-      const rowResult = await withRetry<null>(async () => {
-        const { error } = await supabase.from('game_players').update({
-          won: false,
-          finish_position: null,
-          bingo_time_ms: null,
-          // The latest marks ride along, as the win write's do.
-          marks: useGameStore.getState().myMarks,
-        }).match({ game_id: gid, player_id: playerId });
-        if (error) console.error('Failed to retract win:', error);
-        return error ? { ok: false } : { ok: true, value: null };
-      });
-      if (!rowResult.ok) {
-        // Generic copy — never surface raw DB error text.
-        toast.error("Your win was taken back here but couldn't be saved.");
-        return;
-      }
+      await retryUntilLanded(
+        async (signal) => {
+          const now = useGameStore.getState();
+          const { error } = await supabase.from('game_players').update({
+            won: false,
+            finish_position: null,
+            bingo_time_ms: null,
+            // The latest marks ride along, as the win write's do. Not once the
+            // round has moved on: the store then holds another round's board.
+            ...(now.gameId === gid ? { marks: now.myMarks } : {}),
+          }).match({ game_id: gid, player_id: playerId }).abortSignal(signal);
+          if (error) console.error('Failed to retract win:', error);
+          return !error;
+        },
+        saveWaker,
+        () => toast.error("Your win was taken back here but isn't saved yet. Still trying."),
+      );
 
       const tidyResult = await withRetry<null>(async () => {
         // Close the gap in the placings from the DB's own order, not this
@@ -708,6 +759,7 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     if (!player || !initialRoom.template_id) return;
     if (newRoundInFlight.current) return;
     newRoundInFlight.current = true;
+    const clickedAt = Date.now();
     setHostAction('new-round');
     try {
       const supabase = createClient();
@@ -742,7 +794,7 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
       if (lastRoundError) throw lastRoundError;
 
       const payload = await createRound(supabase, initialRoom.id, (lastRound?.round_number ?? 0) + 1, setup);
-      await broadcast('game_started', payload as unknown as Record<string, unknown>);
+      await announceRound(payload);
 
       // If we're coming back from the 'finished' state (host hit "Play Again"
       // on the Game Over screen), the room row still says 'finished' — flip it
@@ -761,6 +813,9 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
       console.error('Failed to start new round:', err);
       toast.error('Could not start a new round.');
     } finally {
+      // A second, impatient click must not start another round on top of the
+      // one that just appeared.
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, NEW_ROUND_HOLD_MS - (Date.now() - clickedAt))));
       newRoundInFlight.current = false;
       setHostAction(null);
     }
