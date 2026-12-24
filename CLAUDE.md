@@ -118,7 +118,7 @@ Dependabot's minor and patch PRs merge and deploy themselves once CI passes (`.g
 
 - `npm test` (Vitest) gates every PR; pages and components have no tests. Coverage list: README "Tests".
 - Every visual check runs on `npm run dev:mock` (:3123, fake Supabase, anonymous play on); plain `npm run dev` hits the LIVE project behind the Discord wall.
-- Live gates run two real browser contexts through `.playwright-mcp/pw.cjs`, printing `GATE <name>: PASS/FAIL`.
+- Live gates run two real browser contexts and print `GATE <name>: PASS/FAIL`. The old driver, `.playwright-mcp/pw.cjs`, and its gate scripts were gitignored and are gone; write new gates with Playwright CLI and keep them in a tracked folder.
 
 ---
 
