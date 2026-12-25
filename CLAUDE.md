@@ -118,7 +118,8 @@ Dependabot's minor and patch PRs merge and deploy themselves once CI passes (`.g
 
 - `npm test` (Vitest) gates every PR; pages and components have no tests. Coverage list: README "Tests".
 - Every visual check runs on `npm run dev:mock` (:3123, fake Supabase, anonymous play on); plain `npm run dev` hits the LIVE project behind the Discord wall.
-- Live gates run two real browser contexts and print `GATE <name>: PASS/FAIL`. The old driver, `.playwright-mcp/pw.cjs`, and its gate scripts were gitignored and are gone; write new gates with Playwright CLI and keep them in a tracked folder.
+- Any change to saving, rejoining, rounds or the live connection must pass `scripts/gates/boards-and-rounds.mjs` before it ships: real browser windows against `dev:mock` started with `MOCK_FRIENDS_ONLINE=0`, printing `GATE <name>: PASS/FAIL`. New gates use the global Playwright CLI and live in that tracked folder.
+- Before playing test games, check that `node_modules` matches the lockfile (`npm ls next @supabase/supabase-js`); if not, run `npm ci`. Dependabot merges on GitHub, so this PC falls behind what is live.
 
 ---
 
