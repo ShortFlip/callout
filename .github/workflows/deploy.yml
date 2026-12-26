@@ -57,9 +57,7 @@ jobs:
         run: npm ci
 
       - name: Install the test browser
-        run: |
-          npm install -g "$PLAYWRIGHT_CLI"
-          node "$(npm root -g)/@playwright/cli/node_modules/playwright/cli.js" install --with-deps chromium
+        run: bash .github/scripts/install-browser.sh
 
       # The dev server compiles a page on its first visit. Opening them here
       # keeps that time out of the games, which are timed.
@@ -128,9 +126,7 @@ jobs:
       # or nothing to go back to.
       - name: Install the browser for the live check
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
-        run: |
-          npm install -g "$PLAYWRIGHT_CLI"
-          node "$(npm root -g)/@playwright/cli/node_modules/playwright/cli.js" install --with-deps chromium
+        run: bash .github/scripts/install-browser.sh
 
       - name: Remember the version that is live now
         id: before
