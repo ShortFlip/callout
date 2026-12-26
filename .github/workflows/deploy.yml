@@ -1,6 +1,8 @@
 # Every PR into master runs the same gates as a deploy and then proves the
 # Worker bundles (dry run, nothing uploaded), so the PR shows red/green before
-# merge. A push to master runs the gates again and deploys.
+# merge. PRs also play the game gate in real browsers. A push to master runs the
+# gates again, deploys, opens the live site, and puts the previous version back
+# if it is broken (docs/decisions/0008-safe-updates.md).
 name: Deploy to Cloudflare Workers
 
 on:
@@ -11,14 +13,19 @@ on:
   # Dispatched by dependabot-automerge.yml after it merges: its GITHUB_TOKEN
   # merge cannot trigger the push event above.
   workflow_dispatch:
+    inputs:
+      rehearse_rollback:
+        description: 'Deploy, then pretend the live check failed'
+        type: boolean
+        default: false
 
 # One run per ref. A new push to a PR cancels its stale run, but a master
 # deploy is never cancelled mid-flight: a half-finished `wrangler deploy` is
 # worse than waiting, so later master pushes wait behind it (GitHub keeps only
 # the newest waiting run, which is the one worth deploying anyway).
 # Least privilege for the job's GITHUB_TOKEN: it only checks the repo out.
-# Deploys authenticate to Cloudflare with their own secret, and nothing here
-# comments on PRs or writes to the repo.
+# Deploys authenticate to Cloudflare with their own secret. Only `report`, which
+# runs no npm code, may write, and only issues.
 permissions:
   contents: read
 
@@ -26,9 +33,59 @@ concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # Pinned so a new Playwright can't turn a healthy site into a "failed" check.
+  PLAYWRIGHT_CLI: '@playwright/cli@0.1.25'
+
 jobs:
+  # Several real browser windows play on the fake Supabase. PRs only: a master
+  # push has just passed this as a PR, and a fix should not wait on it twice.
+  # It is part of this workflow, so a failure keeps an update from merging.
+  game-gate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install the test browser
+        run: |
+          npm install -g "$PLAYWRIGHT_CLI"
+          node "$(npm root -g)/@playwright/cli/node_modules/playwright/cli.js" install --with-deps chromium
+
+      # The dev server compiles a page on its first visit. Opening them here
+      # keeps that time out of the games, which are timed.
+      - name: Start the mock app
+        run: |
+          MOCK_FRIENDS_ONLINE=0 npm run dev:mock > mock.log 2>&1 &
+          for path in / /room/GAME22; do
+            curl -sf --retry 30 --retry-delay 2 --retry-all-errors -m 90 -o /dev/null "http://localhost:3123$path"
+          done
+
+      - name: Play the games
+        run: node scripts/gates/boards-and-rounds.mjs
+
+      - name: Show the app's log
+        if: failure()
+        run: tail -n 80 mock.log
+
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      deployed: ${{ steps.deploy.outcome }}
+      live: ${{ steps.live.outputs.result }}
+      detail: ${{ steps.live.outputs.detail }}
+      rollback: ${{ steps.rollback.outcome }}
+      after: ${{ steps.after.outputs.result }}
     steps:
       - uses: actions/checkout@v7
 
@@ -66,7 +123,29 @@ jobs:
         if: github.event_name == 'pull_request'
         run: npx wrangler deploy --dry-run --outdir .wrangler/dry-run
 
+      # Both of these come before the deploy on purpose. If either fails, the
+      # site has not been touched, instead of being live with no way to check it
+      # or nothing to go back to.
+      - name: Install the browser for the live check
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        run: |
+          npm install -g "$PLAYWRIGHT_CLI"
+          node "$(npm root -g)/@playwright/cli/node_modules/playwright/cli.js" install --with-deps chromium
+
+      - name: Remember the version that is live now
+        id: before
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        run: |
+          version=$(npx wrangler deployments status --json | jq -er '.versions[] | select(.percentage == 100) | .version_id')
+          build=$(curl -sf -m 20 https://callout.ryannlorenzo.workers.dev/BUILD_ID || true)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$(printf '%s' "$build" | tr -cd 'A-Za-z0-9_-')" >> "$GITHUB_OUTPUT"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
       - name: Deploy
+        id: deploy
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         # SUPABASE_URL / SUPABASE_ANON_KEY are runtime vars for the keepalive
         # Cron handler, which can't see the build-time NEXT_PUBLIC_* copies.
@@ -83,3 +162,70 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      # Never fails the job by itself; the last step does, after any rollback.
+      # If the script crashes there is no `result`, and nothing is rolled back.
+      - name: Check the live site
+        id: live
+        if: steps.deploy.outcome == 'success'
+        timeout-minutes: 7
+        continue-on-error: true
+        run: |
+          EXPECT_BUILD_ID=$(cat .open-next/assets/BUILD_ID) node scripts/gates/live-check.mjs
+          if [ "$REHEARSE" = "true" ]; then
+            echo "result=broken" >> "$GITHUB_OUTPUT"
+            echo "detail=This was a rollback rehearsal; the site was fine." >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          REHEARSE: ${{ inputs.rehearse_rollback }}
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - name: Put the previous version back
+        id: rollback
+        if: steps.live.outputs.result == 'broken'
+        timeout-minutes: 3
+        continue-on-error: true
+        run: npx wrangler rollback "$VERSION" --yes --message "Live check failed on ${GITHUB_SHA::7}"
+        env:
+          VERSION: ${{ steps.before.outputs.version }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Check the site again after the rollback
+        id: after
+        if: steps.rollback.outcome == 'success'
+        timeout-minutes: 7
+        continue-on-error: true
+        run: node scripts/gates/live-check.mjs
+        env:
+          EXPECT_BUILD_ID: ${{ steps.before.outputs.build }}
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - name: Fail unless the new version is live and working
+        if: steps.deploy.outcome == 'success' && steps.live.outputs.result != 'ok'
+        run: exit 1
+
+  report:
+    needs: deploy
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.deploy.result != 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DEPLOYED: ${{ needs.deploy.outputs.deployed }}
+          LIVE: ${{ needs.deploy.outputs.live }}
+          DETAIL: ${{ needs.deploy.outputs.detail }}
+          ROLLBACK: ${{ needs.deploy.outputs.rollback }}
+          AFTER: ${{ needs.deploy.outputs.after }}
+        run: bash .github/scripts/describe-deploy.sh

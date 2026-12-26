@@ -63,7 +63,9 @@ Tip: copy a migration to the clipboard from PowerShell with
 Deploys are automatic: pushing to `master` runs the GitHub Actions workflow that
 tests, type-checks, lints, builds with OpenNext and publishes to **Cloudflare
 Workers with Assets**. Pull requests run the same checks plus a
-`wrangler deploy --dry-run`, without deploying. Do not use Cloudflare Pages or
+`wrangler deploy --dry-run` and the game gate, without deploying. After a deploy,
+a browser opens the live site signed out; if it is broken, the previous version
+goes back up and an issue labelled `deploy-failed` opens (decision 0008). Do not use Cloudflare Pages or
 `wrangler pages deploy` — this project is a Worker.
 
 Two independent pingers keep the free-tier Supabase project from being paused
@@ -99,8 +101,12 @@ a Cloudflare tunnel was dropped in favour of Workers.
   room codes for Lobby, game, Swap, win and Game Over). Every visual check uses
   it, with anonymous play switched on (`.env.mock`), since the mock has no OAuth;
   a plain `npm run dev` shows the Discord sign-in wall against the LIVE project.
-- **Game gate (run by hand, not in CI):** with `npm run dev:mock` running and
+- **Game gate (runs on every PR):** to run it by hand, with `npm run dev:mock` running and
   `@playwright/cli` installed globally, `node scripts/gates/boards-and-rounds.mjs`
   plays several games at once in 2 to 4 browser windows and prints
   `GATE <name>: PASS/FAIL` lines. Set `MOCK_FRIENDS_ONLINE=0` on the mock first.
-- **Not done:** component tests, and a scripted end-to-end run in CI.
+- **Live check (runs after every deploy):** `node scripts/gates/live-check.mjs`
+  opens the live site signed out and changes nothing, so it is safe to run any
+  time.
+- **Not done:** component tests, and any test of a signed-in game on the live
+  site.

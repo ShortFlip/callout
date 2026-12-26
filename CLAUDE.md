@@ -108,9 +108,9 @@ Running locally, type check, lint and migrations: `README.md`.
 
 ## Deployment
 
-A push to `master` deploys to Cloudflare Workers through `.github/workflows/deploy.yml`; PRs run the same gates plus a dry run. Never Cloudflare Pages, and never a local `cf:deploy` without `keep_vars` in `wrangler.toml`. Details: README "Deployment".
+A push to `master` deploys to Cloudflare Workers through `.github/workflows/deploy.yml`; PRs run the same gates plus a dry run and the game gate. After every deploy a browser opens the live site; if it is broken, the previous version goes back up and a `deploy-failed` issue opens. Never Cloudflare Pages, and never a local `cf:deploy` without `keep_vars` in `wrangler.toml`. Details: README "Deployment".
 
-Dependabot's minor and patch PRs merge and deploy themselves once CI passes (`.github/workflows/dependabot-automerge.yml`); majors stay open for a person.
+Dependabot's minor and patch PRs merge and deploy themselves once CI passes (`.github/workflows/dependabot-automerge.yml`), never from 5 PM to 2 AM Pacific and never while a `deploy-failed` issue is open; majors stay open for a person.
 
 ---
 
@@ -144,6 +144,7 @@ Read the file before changing the code it names. Each keeps the original text ve
 - Design audit rulings: captions are Title Case via SECTION_LABEL, radius caps at 10 (panels 10, cards 8, controls 6), loading lists use SkeletonRows and spinners live only in their button — docs/decisions/0005-design-audit-2026-10-04.md
 - Discord sign-in is required (anonymous only on the mock); a session finds its player by `auth_id`, never `browser_id`; rows change hands only via `link_player`; one row per login; linked players wear their Discord avatar — docs/decisions/0007-discord-login-is-the-identity.md
 - Never call `removeChannel` inside that channel's own status callback; a dropped channel goes through `createChannelDropper` (once, on a microtask) and only its first report moves the backoff — docs/decisions/0006-dropped-channel-removed-once.md
+- Every PR plays the game gate, every deploy is checked live and rolled back if broken, quiet hours hold the merge (not the deploy), and only minor and patch are safe; a migration must still work with the version before it — docs/decisions/0008-safe-updates.md
 
 ### Plans
 
