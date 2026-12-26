@@ -45,10 +45,6 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        play: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v7
 
