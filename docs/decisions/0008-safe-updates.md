@@ -29,6 +29,14 @@
 A held deploy leaves merged code waiting on `master`, and the next ordinary push
 at night would ship it. Holding the merge leaves nothing waiting.
 
+## What breaking it on purpose found
+
+With the bingo and mark messages disconnected, all 22 original checks still
+passed: the app rereads every row each 5 seconds and repaired what was missed.
+A game called "live messages alone" now blocks that reread for one friend, and
+its two checks fail when live messages are dead. A new check is only trusted
+here after it has been seen to fail.
+
 ## What it costs
 
 - The game test adds a second CI job to every PR, and it plays on the dev server

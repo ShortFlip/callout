@@ -201,6 +201,19 @@ const GAMES = {
     gate('and the player joins the new round', await until(async () => (await player.store()).round === 2 && (await player.store()).marks === 0));
   },
 
+  // The app rereads every row each 5 s, which quietly repairs a missed message.
+  // Handy on a bad network, but it also hid a build whose live messages were
+  // dead from every other game here. This friend can't reread, so what shows up
+  // came over the live connection or not at all.
+  async 'live messages alone'() {
+    const { windows: [friend, player] } = await startGame([0, 1]);
+    friend.intercept = async (req) => (isProfileRead(req) ? 'fail' : null);
+    await player.tap(0, 1);
+    gate('marks arrive over the live connection', await until(async () => (await friend.store()).others.includes(2)), await friend.store());
+    await player.tap(2, 3, 4);
+    gate('a bingo arrives over the live connection', await until(async () => (await friend.store()).winners === 1), await friend.store());
+  },
+
   async 'requests that never answer'() {
     const { room, windows: [, player] } = await startGame([0, 1]);
     player.hang = true;
