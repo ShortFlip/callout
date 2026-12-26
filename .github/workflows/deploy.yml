@@ -45,8 +45,21 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        play: [1, 2, 3, 4, 5, broken]
     steps:
       - uses: actions/checkout@v7
+      - name: TEMP break bingo messages
+        if: matrix.play == 'broken'
+        run: |
+          sed -i "s/{ event: 'bingo_confirmed' }, (/{ event: 'broken_on_purpose' }, (/" src/hooks/useRealtimeRoom.ts
+          grep -q broken_on_purpose src/hooks/useRealtimeRoom.ts
+      - name: TEMP zone and tools
+        run: |
+          TZ=America/Los_Angeles date; date -u; nproc
+          echo '{"id":"d","versions":[{"version_id":"v-1","percentage":100}]}' | jq -er '.versions[] | select(.percentage == 100) | .version_id'
 
       - uses: actions/setup-node@v7
         with:
