@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { PlayerProvider } from '@/components/game/PlayerProvider';
 import { Toaster } from 'sonner';
 import './globals.css';
@@ -51,13 +50,10 @@ export default function RootLayout({
       className={`dark ${outfit.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-background text-foreground">
-        {/* TooltipProvider required at root for all shadcn Tooltip components */}
-        <TooltipProvider>
-          <PlayerProvider>
-            {children}
-          </PlayerProvider>
-          <Toaster theme="dark" position="bottom-right" richColors />
-        </TooltipProvider>
+        <PlayerProvider>
+          {children}
+        </PlayerProvider>
+        <Toaster theme="dark" position="bottom-right" richColors />
       </body>
     </html>
   );

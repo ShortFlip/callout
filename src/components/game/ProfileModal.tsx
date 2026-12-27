@@ -234,12 +234,7 @@ export function ProfileModal({ open, onOpenChange }: ProfileModalProps) {
           {/* Stats */}
           <div className="space-y-1.5">
             <p className="text-sm font-medium">Your Stats</p>
-            <PlayerStats
-              playerId={player.id}
-              displayName={player.display_name}
-              avatarUrl={player.avatar_url}
-              compact
-            />
+            <PlayerStats playerId={player.id} />
           </div>
 
           {/* Actions */}
