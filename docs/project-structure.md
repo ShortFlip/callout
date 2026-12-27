@@ -28,7 +28,7 @@ callout/
 │   │   ├── library/  realtime/   # realtime: drop-channel (0006), catch-up reads, send queue key
 │   │   ├── auth/discord.ts       # Discord profile from a session (0007)
 │   │   ├── auth/sign-in.ts       # signInWithDiscord, shared by the wall and the profile
-│   │   ├── utils/                # browser-id, last-room, copy-link, player-color, retry
+│   │   ├── utils/                # browser-id, last-room, copy-link, night-date, player-color, retry
 │   │   ├── storage-url.ts        # Only our own Storage URLs get drawn as images
 │   │   ├── keepalive.ts          # Supabase ping for the Worker Cron Trigger (pure, no Next)
 │   │   └── dev-state.ts          # `?state=` harness, DEV-only, stripped from prod
@@ -36,10 +36,16 @@ callout/
 │   ├── hooks/                    # useRealtimeRoom (the only channel owner), useGameState, usePlayer
 │   └── types/
 ├── supabase/migrations/          # Timestamped SQL, applied by hand (README "Database")
-├── scripts/mock-supabase/        # Fake Supabase behind `npm run dev:mock`
-├── docs/                         # decisions/ (the index below), audits/, plans/, spec/
+├── scripts/
+│   ├── gates/                    # Browser checks: boards-and-rounds (every PR), live-check (every deploy)
+│   └── mock-supabase/            # Fake Supabase behind `npm run dev:mock`
+├── docs/                         # decisions/ (indexed in CLAUDE.md), audits/, plans/, spec/, trims/;
+│                                 #   architecture.md, ideas.md
 ├── .design/                      # mockups/ (tracked); refs/ gitignored
-├── .github/workflows/            # deploy.yml (PR gates, master deploy), keepalive.yml
+├── .claude/archive/              # Finished handoffs, punch lists and wireframes
+├── .github/
+│   ├── workflows/                # deploy.yml (PR gates, master deploy), dependabot-automerge.yml, keepalive.yml
+│   └── scripts/                  # Shell steps those workflows call
 ├── custom-worker.ts              # Worker entry: OpenNext fetch + keepalive Cron handler
 └── DESIGN.md, README.md, wrangler.toml, open-next.config.ts, next.config.ts, vitest.config.mts
 ```

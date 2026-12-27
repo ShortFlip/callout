@@ -1,5 +1,8 @@
 # Item Library — build plan
 
+**Status: shipped on 2026-09-24 in PRs #25 to #29.** Kept here because code
+comments cite its findings.
+
 **Source of truth:** `docs/plans/item-library.md` (the spec) for behaviour. Where
 this plan's decision log says otherwise, the decision log wins; it records what
 changed after the spec was written, and why.
@@ -223,3 +226,4 @@ marks, the hot lane and a win; History snapshot tinted.
 | 2026-09-24 | Phase 4 treatment: icon-only game marker (top-left, game colour, 16/14/12px by square width), not a wash, edge bar or corner tab — picked by Ryann from rendered variants ("too much going on" with bar + marker). Rocket League uses `car` (drawn as lucide CarFront); icon keys gain `skull` and `bomb`. Palette retuned for Latte (sky, cyan, rose, orange, pink). | Ryann |
 | 2026-09-24 | Phase 4 built: `lib/library/legend.ts` (`squareGame`, `cardLegend`, 13 tests); marker in `BingoSquare`; legend chips in the hero name row (the Your Board pill yields to them; `useLegendNamesFit` drops the names to icons when the row is full) and above the History snapshot; `?state=tinted`/`tinted6` harness (`&won=1`, `&called=1`); legacy cards pixel-identical to master (room and History, both themes); live gate `.playwright-mcp/marker-gate.cjs` 17/17. | Phase 4 agent |
 | 2026-09-25 | /create and BoardEditor retired; /create redirects to /library | Cleanup agent |
+| 2026-12-27 | The /create redirects are removed (`docs/trims/2026-12-27.md`, item 16) | Ryann |

@@ -10,21 +10,13 @@
 
 ## Tech Stack
 
-| Layer | Technology | Version |
-|-------|-----------|---------|
-| Framework | Next.js (App Router) | 16.x — read `AGENTS.md` first |
-| Language | TypeScript | 7.x (`tsc`), with the 6.x API aliased as `typescript` for typescript-eslint and Next |
-| Styling | Tailwind CSS | 4.x |
-| UI Components | shadcn/ui | latest |
-| State Management | Zustand | 5.x |
-| Database | Supabase (PostgreSQL) | - |
-| Real-time | Supabase Realtime (WebSocket channels) | - |
-| Auth | Supabase Auth (Discord login, required; anonymous only on the mock; no email) | - |
-| File Storage | Supabase Storage (images) | - |
-| Testing | Vitest | 5.x |
-| Hosting | Cloudflare Workers (OpenNext), deployed by GitHub Actions on push to `master` | - |
+- **App:** Next.js (App Router; read `AGENTS.md` first), TypeScript, Tailwind CSS v4, shadcn/ui, Zustand
+- **Backend:** Supabase (PostgreSQL, Realtime over WebSocket channels, Storage for images, Auth)
+- **Sign-in:** Discord login, required; anonymous only on the mock; no email
+- **Tests:** Vitest
+- **Hosting:** Cloudflare Workers (OpenNext), deployed by GitHub Actions on push to `master`
 
-Versions follow `package.json`; the reasons for the stack are in the decision index below.
+Versions live only in `package.json` (decision 0001). TypeScript is there twice on purpose: `@typescript/native` is the compiler behind `tsc`, and `typescript` is the older API that typescript-eslint and Next still need.
 
 ---
 
@@ -154,7 +146,7 @@ Read the file before changing the code it names. Each keeps the original text ve
 
 The first-written plan, kept verbatim in `docs/spec/`. Where it disagrees with the code, the code wins.
 
-- Identity is `browserId` + anonymous session + `claim_code`; there is no account, login or merge path — docs/spec/identity-without-login.md
+- Replaced by decision 0007: the plan had no login, only a `browserId` and a claim code. Kept as history — docs/spec/identity-without-login.md
 - Cards stay seed-reproducible but `card_data` is what the app reads; `custom` win patterns are unimplemented — docs/spec/seeded-cards-and-win-patterns.md
 - The migrations and `types.ts` are the schema, not the planned table list; RLS is open, `game_nights` unused — docs/spec/database-schema-as-planned.md
 - The Phase 1–5 plan is history: where it disagrees with the code, the code wins; ask before building a plan item — docs/spec/original-phase-plan.md
