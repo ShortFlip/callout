@@ -113,5 +113,3 @@ logged to stdout as `[mock-supabase hh:mm:ss.mmm] METHOD path -> status`.
 - On the board, a game's uploaded logo falls back to its icon:
   `safeLogo` in `src/lib/library/legend.ts` accepts only `https://` URLs and the
   mock serves `http://`. The Library page (GameGlyph) shows the logo.
-- Game Over on a cold load reads "Round 0" with no winners: `GameOver` takes
-  both from the in-memory game store, which a finished room never fills.

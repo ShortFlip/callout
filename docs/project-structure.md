@@ -38,7 +38,7 @@ callout/
 ├── supabase/migrations/          # Timestamped SQL, applied by hand (README "Database")
 ├── scripts/mock-supabase/        # Fake Supabase behind `npm run dev:mock`
 ├── docs/                         # decisions/ (the index below), audits/, plans/, spec/
-├── .design/                      # AUDIT-PUNCHLIST.md, mockups/ (tracked); refs/ gitignored
+├── .design/                      # mockups/ (tracked); refs/ gitignored
 ├── .github/workflows/            # deploy.yml (PR gates, master deploy), keepalive.yml
 ├── custom-worker.ts              # Worker entry: OpenNext fetch + keepalive Cron handler
 └── DESIGN.md, README.md, wrangler.toml, open-next.config.ts, next.config.ts, vitest.config.mts

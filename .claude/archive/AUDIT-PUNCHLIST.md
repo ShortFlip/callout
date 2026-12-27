@@ -1,5 +1,7 @@
 # Design audit punch list
 
+> **Archived 2026-12-27.** The 16 tweaks shipped (#55 to #59), then the Game Over fix (#61) and wider Home (#62), History (#63) and Lobby (#64). The Leaderboard was never widened. The optional board logo change for the mock was not done either.
+
 Source: `docs/design-audit-2026-10-04.md`, checked against
 `~/.claude/docs/design-preferences.md` (rule numbers refer to it). Kept apart
 from `.claude/archive/PUNCHLIST-design.md` and `.claude/PUNCHLIST.md`, which belong to other
