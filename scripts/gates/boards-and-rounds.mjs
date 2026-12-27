@@ -243,11 +243,20 @@ const GAMES = {
     const { room, windows: [, player] } = await startGame([0, 3]);
     await player.tap(0, 1, 2, 6, 7, 8);
     await sleep(1200);
-    player.intercept = async (req) => (isProfileRead(req) ? 'fail' : null);
+    let lastRead = 0;
+    player.intercept = async (req) => {
+      if (!isProfileRead(req)) return null;
+      lastRead = Date.now();
+      return 'fail';
+    };
     await player.page.reload();
     const retry = player.button('Try Again');
     const offered = await retry.waitFor({ timeout: 80_000 }).then(() => true, () => false);
     gate('failed refresh offers Try Again, not an empty board', offered && (await player.squares()) === 0);
+    // Reconnecting can queue a second restore behind the first, which would bring
+    // the board back by itself and take the button away mid-click. Its longest
+    // pause is 8 s, so 10 s without a read means only the button is left.
+    await until(() => Date.now() - lastRead > 10_000, 45_000);
     player.intercept = null;
     if (offered) await retry.click();
     await player.ready();
