@@ -1,5 +1,7 @@
 # Handoff — design audit workstream (2026-10-05)
 
+> **Archived 2026-12-27.** The 16 tweaks shipped (#55 to #59), then the Game Over fix (#61) and wider Home (#62), History (#63) and Lobby (#64). The Leaderboard was never widened. The optional board logo change for the mock was not done either.
+
 Separate from `.claude/HANDOFF.md`, which belongs to another workstream. Do not
 read, edit or commit that file, `.claude/PUNCHLIST.md`, `.claude/archive/` or
 `squares-list.*` in the main checkout: they are another session's uncommitted
