@@ -1,18 +1,13 @@
-# Merges Dependabot's minor and patch updates once CI is green.
-# Majors are left open for a person: they are where code changes come from.
+# Merges Dependabot's minor and patch updates once CI is green, outside quiet
+# hours. Majors are left open for a person: they are where code changes come
+# from. Why it works this way: docs/decisions/0008-safe-updates.md.
 #
-# Two jobs, because no single trigger can do both halves:
 # - `classify` runs on the PR itself, where dependabot/fetch-metadata can read
 #   the update type, and labels safe PRs `automerge` (and unlabels a PR that
-#   Dependabot later widens to a major).
-# - `merge` runs each time a watched CI workflow finishes on a PR. It merges
-#   only a labeled PR whose watched runs on the exact head commit all passed.
-#   A workflow whose path filter skipped the PR has no run and is not waited on.
-#
-# Why the merge dispatches deploy.yml itself: a push made with GITHUB_TOKEN
-# never triggers other workflows (GitHub's guard against loops), so the merge
-# alone would leave the live Worker on the old dependencies. workflow_dispatch
-# is the one event GITHUB_TOKEN is allowed to trigger.
+#   Dependabot later widens).
+# - `merge` runs when CI finishes on an update, and every morning for the ones
+#   held overnight. All its rules are in .github/scripts/merge-safe-updates.sh.
+# - `tell-him` assigns him an update whose CI failed, so it can't sit unseen.
 name: Dependabot auto-merge
 
 on:
@@ -20,65 +15,101 @@ on:
   workflow_run:
     workflows: ['Deploy to Cloudflare Workers']
     types: [completed]
+  schedule:
+    # Off the hour, when GitHub drops fewer scheduled runs. A missed morning
+    # only means the update waits a day.
+    - cron: '17 9 * * *'
+      timezone: 'America/Los_Angeles'
+  workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: write
-  actions: write
-
-# Two watched workflows finishing together must not both try the merge.
-concurrency:
-  group: dependabot-automerge-${{ github.event.workflow_run.head_branch || github.head_ref }}
-  cancel-in-progress: false
+permissions: {}
 
 jobs:
   classify:
     if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: dependabot-classify-${{ github.head_ref }}
     steps:
       - id: meta
         uses: dependabot/fetch-metadata@v3
       # A grouped PR reports its largest change, so one major inside a group
-      # keeps the whole group manual.
-      - name: Label minor and patch, unlabel major
+      # keeps the whole group manual. An empty or unknown type is not safe.
+      - name: Label minor and patch, unlabel anything else
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
           UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
         run: |
-          if [ "$UPDATE_TYPE" = "version-update:semver-major" ]; then
-            gh pr edit "$PR" --repo "$REPO" --remove-label automerge || true
-          else
-            gh pr edit "$PR" --repo "$REPO" --add-label automerge
-          fi
+          case "$UPDATE_TYPE" in
+            version-update:semver-minor | version-update:semver-patch)
+              gh pr edit "$PR" --repo "$REPO" --add-label automerge ;;
+            *)
+              echo "Update type '$UPDATE_TYPE' is left for a person."
+              gh pr edit "$PR" --repo "$REPO" --remove-label automerge || true ;;
+          esac
 
   merge:
     if: >-
-      github.event_name == 'workflow_run' &&
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+      issues: write
+    # One at a time across all updates: two runs together could merge two
+    # updates into one deploy.
+    concurrency:
+      group: dependabot-merge
+      cancel-in-progress: false
+    steps:
+      # Always master, never the update's own branch: this job can write.
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+          persist-credentials: false
+      - name: Merge one waiting update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: bash .github/scripts/merge-safe-updates.sh
+      - name: Say so if that failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          bash .github/scripts/report-deploy-problem.sh
+          "Automatic update did not go out"
+          "The job that merges safe updates failed. If it had already merged one, that update is on master but not live: run the 'Deploy to Cloudflare Workers' workflow by hand."
+
+  tell-him:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'failure' &&
       startsWith(github.event.workflow_run.head_branch, 'dependabot/')
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
     steps:
-      - name: Merge if labeled and every watched run passed
+      - name: Assign the failed update to him
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number,author,labels \
-            --jq '.[] | select(.author.login == "app/dependabot") | select(any(.labels[]; .name == "automerge")) | .number')
-          if [ -z "$pr" ]; then echo "No open, labeled Dependabot PR for $BRANCH; leaving it."; exit 0; fi
-          # One line per watched run on this commit: name, status, conclusion.
-          runs=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
-            --jq '.workflow_runs[] | select(.name | IN("Deploy to Cloudflare Workers")) | [.name, .status, .conclusion] | @tsv')
-          echo "$runs"
-          if printf '%s\n' "$runs" | awk -F'\t' '$2 != "completed" || $3 != "success"' | grep -q .; then
-            echo "A watched run is unfinished or failed; the last one to finish decides."; exit 0
-          fi
-          # --match-head-commit refuses the merge if Dependabot pushed again
-          # (a rebase) after this CI run, so only tested code merges.
-          gh pr merge "$pr" --repo "$REPO" --squash --delete-branch --match-head-commit "$SHA"
-          gh workflow run deploy.yml --repo "$REPO" --ref master
+          pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$pr" ]; then gh pr edit "$pr" --repo "$REPO" --add-assignee "${REPO%%/*}"; fi
