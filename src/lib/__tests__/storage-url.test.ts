@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { avatarPath, discordAvatarUrl, gameLogoPath, ownStorageUrl } from '@/lib/storage-url';
+import { discordAvatarUrl, gameLogoPath, ownStorageUrl } from '@/lib/storage-url';
 
 const BASE = 'https://abc.supabase.co';
 const MOCK = 'http://127.0.0.1:54399';
@@ -50,7 +50,6 @@ describe('ownStorageUrl', () => {
 
 describe('storage paths', () => {
   it('puts each file under its owner player id, the folder the policy checks', () => {
-    expect(avatarPath('p1')).toBe('p1/avatar');
     expect(gameLogoPath('p1', 't1')).toBe('p1/t1.png');
   });
 });

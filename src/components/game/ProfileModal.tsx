@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
-import { Camera, Loader2, LogIn, BadgeCheck } from 'lucide-react';
+import { Loader2, LogIn, BadgeCheck } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { usePlayerStore } from '@/stores/playerStore';
 import { signInWithDiscord } from '@/lib/auth/sign-in';
@@ -20,7 +20,6 @@ import {
 import { ThemePicker } from './ThemePicker';
 import { PlayerStats } from '@/components/stats/PlayerStats';
 import { SECTION_LABEL } from '@/lib/label';
-import { avatarPath } from '@/lib/storage-url';
 
 interface ProfileModalProps {
   open: boolean;
@@ -29,18 +28,15 @@ interface ProfileModalProps {
 
 export function ProfileModal({ open, onOpenChange }: ProfileModalProps) {
   const { player, updatePlayer, linkedAs } = usePlayerStore();
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [displayName, setDisplayName] = useState(player?.display_name ?? '');
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
 
   // Identity resolves after first render, so the useState initializer above
   // sees a null player. Without this the name field opens blank. (Seen live
-  // after a claim-code swap.) Synced during render
-  // rather than in an effect, so the blank field never paints for a frame
+  // after a claim-code swap.) Synced during render rather than in an
+  // effect, so the blank field never paints for a frame
   // (react-hooks/set-state-in-effect). Null while closed, so reopening with the
   // same name still resets the field.
   const nameSyncKey = open ? (player?.display_name ?? '') : null;
@@ -48,15 +44,6 @@ export function ProfileModal({ open, onOpenChange }: ProfileModalProps) {
   if (nameSyncKey !== syncedNameKey) {
     setSyncedNameKey(nameSyncKey);
     if (nameSyncKey !== null) setDisplayName(nameSyncKey);
-  }
-
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    // Show an instant local preview before uploading
-    setPreviewUrl(URL.createObjectURL(file));
-    setPendingFile(file);
   }
 
   // Only reachable on the mock (anonymous play), since the live app signs
@@ -77,41 +64,17 @@ export function ProfileModal({ open, onOpenChange }: ProfileModalProps) {
     setIsSaving(true);
     try {
       const supabase = createClient();
-      let avatarUrl = player.avatar_url;
-
-      // Upload new avatar if one was selected
-      if (pendingFile) {
-        // One fixed name per player, in a folder named by the player id: the
-        // storage policy only lets you write under your own id, and a fixed
-        // name (no extension from the filename) means a JPG after a PNG
-        // replaces the file instead of orphaning the old one. The stored
-        // content type is what the browser goes by.
-        const path = avatarPath(player.id);
-
-        const { error: uploadError } = await supabase.storage
-          .from('avatars')
-          .upload(path, pendingFile, { upsert: true, contentType: pendingFile.type });
-
-        if (uploadError) throw uploadError;
-
-        const { data: { publicUrl } } = supabase.storage
-          .from('avatars')
-          .getPublicUrl(path);
-
-        // Bust the CDN cache by appending a timestamp query param
-        avatarUrl = `${publicUrl}?t=${Date.now()}`;
-      }
 
       // Persist to DB
       const { error: dbError } = await supabase
         .from('players')
-        .update({ display_name: displayName.trim(), avatar_url: avatarUrl })
+        .update({ display_name: displayName.trim() })
         .eq('id', player.id);
 
       if (dbError) throw dbError;
 
       // Reflect changes in the store immediately — no page reload needed
-      updatePlayer({ display_name: displayName.trim(), avatar_url: avatarUrl });
+      updatePlayer({ display_name: displayName.trim() });
       toast.success('Profile saved.');
       onOpenChange(false);
     } catch (err) {
@@ -124,8 +87,6 @@ export function ProfileModal({ open, onOpenChange }: ProfileModalProps) {
 
   if (!player) return null;
 
-  const currentAvatarUrl = previewUrl ?? player.avatar_url;
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* Taller than a 1280×800 window once the stats and badges render, and
@@ -136,50 +97,21 @@ export function ProfileModal({ open, onOpenChange }: ProfileModalProps) {
         <DialogHeader>
           <DialogTitle className="font-display text-xl">Your Profile</DialogTitle>
           <DialogDescription>
-            Update your name and photo — your friends will see this in the lobby and game.
+            Update your name. Your friends will see it in the lobby and game.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-6 pt-2">
 
-          {/* Avatar picker */}
+          {/* Linked players wear their Discord avatar, synced on every load. */}
           <div className="flex flex-col items-center gap-3">
-            <div className="relative group">
-              <PlayerAvatar
-                playerId={player.id}
-                displayName={displayName || player.display_name}
-                avatarUrl={currentAvatarUrl}
-                size="xl"
-              />
-              {/* Camera overlay on hover. Linked players wear their Discord
-                  avatar (synced every load), so an upload would be overwritten. */}
-              {!linkedAs && <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                aria-label="Change Photo"
-              >
-                <Camera className="w-6 h-6 text-white" />
-              </button>}
-            </div>
-            {linkedAs ? (
-              <p className="text-[13px] text-muted-foreground">Photo comes from Discord</p>
-            ) : (
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="text-[13px] text-muted-foreground hover:text-foreground underline underline-offset-2 transition-colors"
-              >
-                {currentAvatarUrl ? 'Change Photo' : 'Add a Photo'}
-              </button>
-            )}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
-              className="hidden"
-              onChange={handleFileChange}
+            <PlayerAvatar
+              playerId={player.id}
+              displayName={displayName || player.display_name}
+              avatarUrl={player.avatar_url}
+              size="xl"
             />
+            {linkedAs && <p className="text-[13px] text-muted-foreground">Photo comes from Discord</p>}
           </div>
 
           {/* Display name */}
