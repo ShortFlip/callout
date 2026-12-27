@@ -1,5 +1,9 @@
 # Identity is a browser ID and a claim code, not an account
 
+**Status: replaced on 2026-10-07 by [decision 0007](../decisions/0007-discord-login-is-the-identity.md).**
+Discord sign-in is now required and the login is the identity. The rule below is
+history. Do not build on it.
+
 - **Date:** undated (claim codes landed in #11, 2026-09-08)
 - **Symptom:** The plan promised email/Google accounts with an anonymous-data merge; `src/` calls only `signInAnonymously` and has no merge path.
 - **Measurement:** none recorded

@@ -1,8 +1,9 @@
 # Item Library — spec
 
-**Status: draft, waiting on Ryann's go. Nothing is built.** Written 2026-09-24
-from his direction on 2026-09-23 and 2026-09-24. Building it needs a database
-migration, and every migration needs his separate yes.
+**Status: shipped on 2026-09-24 in PRs #25 to #29.** Where this spec and the
+decision log in `item-library-build.md` disagree, the log wins. Written 2026-09-24
+from his direction on 2026-09-23 and 2026-09-24. Building it needed a database
+migration, and every migration needed his separate yes.
 
 ## The problem, in his words
 

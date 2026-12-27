@@ -60,31 +60,27 @@ Tip: copy a migration to the clipboard from PowerShell with
 
 ## Deployment
 
-Deploys are automatic: pushing to `master` runs the GitHub Actions workflow that
-tests, type-checks, lints, builds with OpenNext and publishes to **Cloudflare
-Workers with Assets**. Pull requests run the same checks plus a
-`wrangler deploy --dry-run` and the game gate, without deploying. After a deploy,
-a browser opens the live site signed out; if it is broken, the previous version
-goes back up and an issue labelled `deploy-failed` opens (decision 0008). Do not use Cloudflare Pages or
-`wrangler pages deploy` — this project is a Worker.
+Every PR into `master` runs `.github/workflows/deploy.yml`: `npm test`,
+`tsc --noEmit`, lint, the OpenNext build (`cf:build`), a
+`wrangler deploy --dry-run`, and the game gate. Nothing is deployed from a PR.
 
-Two independent pingers keep the free-tier Supabase project from being paused
-for inactivity: a scheduled GitHub workflow twice a week, and a daily Cloudflare
-Cron Trigger on the Worker itself (`custom-worker.ts`).
+A push to `master` runs the same checks except the dry run and the game gate,
+then `wrangler deploy` publishes to **Cloudflare Workers with Assets**. A browser
+then opens the live site signed out. If it is broken, the previous version goes
+back up and an issue labeled `deploy-failed` opens (decision 0008).
 
-### Worker details
-
-Every PR into `master` runs `.github/workflows/deploy.yml`'s gates (`npm test`,
-`tsc --noEmit`, lint, `cf:build`, `wrangler deploy --dry-run`); a push to
-`master` runs the same gates and then `wrangler deploy` onto **Cloudflare
-Workers**. The `NEXT_PUBLIC_*` Supabase values are repo secrets, baked in at
-build time. The Worker entry is `custom-worker.ts`, which wraps OpenNext's
-generated `.open-next/worker.js` and adds a daily Cron Trigger that pings
-Supabase (`src/lib/keepalive.ts`); its `SUPABASE_URL`/`SUPABASE_ANON_KEY` are
-runtime vars passed with `--var` on the master deploy, never committed, and
-`keep_vars` stops a local `cf:deploy` from wiping them. There
-is no Docker image and nothing runs on Sanctuary — the plan to self-host behind
-a Cloudflare tunnel was dropped in favour of Workers.
+- This project is a Worker. Never use Cloudflare Pages or
+  `wrangler pages deploy`. There is no Docker image, and nothing runs on
+  Sanctuary.
+- The entry point, `custom-worker.ts`, wraps OpenNext's generated
+  `.open-next/worker.js` and adds a daily Cron Trigger that pings Supabase
+  (`src/lib/keepalive.ts`).
+- That trigger and a scheduled GitHub workflow, twice a week,
+  each keep the free-tier Supabase project from being paused for inactivity.
+- The `NEXT_PUBLIC_*` values are repo secrets, baked in at build
+  time. The Worker's `SUPABASE_URL` and `SUPABASE_ANON_KEY` are runtime vars
+  passed with `--var` on the master deploy, never committed. `keep_vars` stops a
+  local `cf:deploy` from wiping them.
 
 ## Tests
 

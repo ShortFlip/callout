@@ -9,7 +9,7 @@ work. Work in your own worktree.
 
 ## Where things stand
 
-- All 16 tweaks from `docs/design-audit-2026-10-04.md` shipped, four per PR:
+- All 16 tweaks from `docs/audits/2026-10-04-design.md` shipped, four per PR:
   #55 (Title Case labels, radius cap, Swap dialog, skeletons + the fake
   Supabase), #57 (Undo on Remove, Home gutter, copy), #58 (mono for codes only,
   one icon stroke, no raw error toast, CLAUDE.md fonts), #59 (11px square floor,
