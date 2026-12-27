@@ -1,8 +1,8 @@
 'use client';
 
 import { CalloutMark } from '@/components/layout/CalloutMark';
-import { Suspense, useEffect, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Plus, ArrowRight, LogIn, Crown, Ticket } from 'lucide-react';
 import { CreateRoomDialog } from '@/components/game/CreateRoomDialog';
 import { TemplateList } from '@/components/game/TemplateList';
@@ -18,11 +18,9 @@ import type { CardTemplate } from '@/types/card';
 // chip for yesterday's room is noise, not help.
 const REJOIN_WINDOW_MS = 18 * 60 * 60 * 1000;
 
-// Separated into its own component because useSearchParams() requires a Suspense boundary
-function HomePageContent() {
+export default function HomePage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const [createOpen, setCreateOpen] = useState(() => searchParams.get('create') === 'true');
+  const [createOpen, setCreateOpen] = useState(false);
   const [joinCode, setJoinCode] = useState('');
   const [joinError, setJoinError] = useState('');
   // Null until we have confirmed with the database that the room is still live.
@@ -213,13 +211,5 @@ function HomePageContent() {
         card={hostCard ? { kind: 'saved', templateId: hostCard.id } : undefined}
       />
     </main>
-  );
-}
-
-export default function HomePage() {
-  return (
-    <Suspense fallback={<div className="min-h-screen" />}>
-      <HomePageContent />
-    </Suspense>
   );
 }

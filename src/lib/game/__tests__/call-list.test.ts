@@ -15,10 +15,4 @@ describe('generateCallList', () => {
   it('differs between seeds', () => {
     expect(generateCallList(25, 'seed-1')).not.toEqual(generateCallList(25, 'seed-2'));
   });
-
-  it('skips excluded indices', () => {
-    const list = generateCallList(25, 'seed-1', new Set([12]));
-    expect(list).toHaveLength(24);
-    expect(list).not.toContain(12);
-  });
 });

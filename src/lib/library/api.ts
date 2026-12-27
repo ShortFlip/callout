@@ -6,7 +6,7 @@ import { gameLogoPath } from '@/lib/storage-url';
 import type { HeatRow } from '@/lib/library/heat';
 import { isScoredRound } from '@/lib/game/stats';
 import { loadMyRoomIds } from '@/lib/game/co-players';
-import { PAGE, chunks, readAllPagesIn } from '@/lib/supabase/paging';
+import { chunks, readAllPages, readAllPagesIn } from '@/lib/supabase/paging';
 import { hostCardName, type HostDraft } from '@/lib/library/hosting';
 import type { Json } from '@/lib/supabase/types';
 import type { CardStyles, CardTemplate, SquareItem } from '@/types/card';
@@ -93,27 +93,22 @@ export async function loadLibrary(ownerId: string): Promise<{ items: LibraryItem
       .order('name', { ascending: true });
     if (tagError) throw tagError;
 
-    const items: LibraryItem[] = [];
-    for (let from = 0; ; from += PAGE) {
-      const { data, error } = await supabase
+    const rows = await readAllPages((from, to) =>
+      supabase
         .from('library_items')
         .select('id, text, game_tag_id, library_item_tags ( tag_id )')
         .eq('owner_id', ownerId)
         .order('created_at', { ascending: false })
         .order('text', { ascending: true })
         .order('id', { ascending: true })
-        .range(from, from + PAGE - 1);
-      if (error) throw error;
-      for (const row of data ?? []) {
-        items.push({
-          id: row.id,
-          text: row.text,
-          gameTagId: row.game_tag_id,
-          tagIds: (row.library_item_tags ?? []).map((link) => link.tag_id),
-        });
-      }
-      if (!data || data.length < PAGE) break;
-    }
+        .range(from, to),
+    );
+    const items: LibraryItem[] = rows.map((row) => ({
+      id: row.id,
+      text: row.text,
+      gameTagId: row.game_tag_id,
+      tagIds: (row.library_item_tags ?? []).map((link) => link.tag_id),
+    }));
 
     return { items, tags: (tagRows ?? []).map(toTag) };
   } catch (error) {
@@ -140,17 +135,19 @@ export async function importItems(
 ): Promise<{ added: number; skipped: number; items: LibraryItem[] }> {
   const supabase = createClient();
 
-  const existing: string[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
-      .from('library_items')
-      .select('text')
-      .eq('owner_id', ownerId)
-      .order('id', { ascending: true })
-      .range(from, from + PAGE - 1);
-    if (error) fail('importItems: existing', message, error);
-    existing.push(...(data ?? []).map((row) => row.text));
-    if (!data || data.length < PAGE) break;
+  let existing: string[];
+  try {
+    const rows = await readAllPages((from, to) =>
+      supabase
+        .from('library_items')
+        .select('text')
+        .eq('owner_id', ownerId)
+        .order('id', { ascending: true })
+        .range(from, to),
+    );
+    existing = rows.map((row) => row.text);
+  } catch (error) {
+    fail('importItems: existing', message, error);
   }
 
   const { fresh, skipped: alreadyThere } = planImport(texts, existing);
@@ -337,11 +334,10 @@ export async function setGameLogo(
 /**
  * Give every saved card that shows this game the new logo, so a card saved
  * before the upload picks it up without being rebuilt. A card's legend is what
- * the board reads at play time. Returns how many cards changed.
+ * the board reads at play time.
  */
-export async function patchCardLegends(cards: CardTemplate[], gameTagId: string, logoUrl: string | null): Promise<number> {
+export async function patchCardLegends(cards: CardTemplate[], gameTagId: string, logoUrl: string | null): Promise<void> {
   const supabase = createClient();
-  let changed = 0;
   for (const card of cards) {
     const styles = (card.styles ?? {}) as CardStyles;
     const legend = Array.isArray(styles.legend) ? styles.legend : [];
@@ -360,9 +356,7 @@ export async function patchCardLegends(cards: CardTemplate[], gameTagId: string,
       .select('id');
     if (error) fail('patchCardLegends', `Could not update “${card.name}”.`, error);
     expectRows('patchCardLegends', `Could not update “${card.name}”. Refresh and try again.`, data?.length ?? 0, 1);
-    changed++;
   }
-  return changed;
 }
 
 /**

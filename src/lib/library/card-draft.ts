@@ -5,7 +5,7 @@ import type { CardMix, LegendEntry, LibraryItem, MixLane, Tag } from '@/types/li
 
 /*
  * Pure helpers behind the library page's card pane. They sit on top of
- * card-builder.ts (which owns the maths: lane counts, pins, caps, drawing) and
+ * card-builder.ts (which owns the maths: lane counts, caps, drawing) and
  * add what the page needs around it: keeping a card stable while it is being
  * edited, reading a saved card back into the library's terms, and the legend a
  * saved card carries. No Supabase and no React, so all of it is unit-tested in
@@ -172,7 +172,7 @@ export function fillEmptySquares({
   const textOnly = new Set(current.filter((square) => !square.libraryItemId).map((square) => textKey(square.text)));
   const usable = pool.filter((item) => !onCard.has(item.id) && !textOnly.has(textKey(item.text)));
 
-  const built = buildCardSet({ pool: usable, slots: empty, mix, pinnedIds: [], rng });
+  const built = buildCardSet({ pool: usable, slots: empty, mix, rng });
   return {
     set: [...current, ...built.set],
     added: built.set.length,
@@ -183,7 +183,7 @@ export function fillEmptySquares({
 
 /**
  * Read a saved card's items back in library terms, so a card saved before the
- * library existed still pins, swaps and shows its games.
+ * library existed still edits and shows its games.
  *
  * Each item is matched by its libraryItemId when that item still exists, else
  * by trimmed, case-insensitive text. A match takes the library item's id and
@@ -192,7 +192,7 @@ export function fillEmptySquares({
 export function matchCardItems(
   items: SquareItem[],
   library: LibraryItem[],
-): { squares: SquareItem[]; unmatched: number } {
+): SquareItem[] {
   const byId = new Map(library.map((item) => [item.id, item]));
   const byText = new Map<string, LibraryItem>();
   for (const item of library) {
@@ -202,7 +202,6 @@ export function matchCardItems(
 
   const used = new Set<string>();
   const squares: SquareItem[] = [];
-  let unmatched = 0;
   for (const raw of items) {
     if (raw.isFreeSpace) continue;
     const text = raw.text?.trim();
@@ -214,11 +213,10 @@ export function matchCardItems(
       used.add(item.id);
       squares.push({ ...squareFrom(item), text });
     } else {
-      unmatched++;
       squares.push({ text });
     }
   }
-  return { squares, unmatched };
+  return squares;
 }
 
 /**

@@ -999,8 +999,8 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     }
   }
 
-  // Host wraps up the night: room goes to 'finished' (the previously unreachable
-  // GameOver state) and every client refreshes via the room_closed broadcast.
+  // Host wraps up the night: room goes to 'finished' (the GameOver
+  // state) and every client refreshes via the room_closed broadcast.
   async function handleEndGame() {
     if (!player) return;
     setHostAction('end-night');

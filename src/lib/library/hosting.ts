@@ -96,8 +96,8 @@ export function hostDraftFrom(draft: HostableDraft, tags: Tag[]): HostDraft {
  * - A legacy card with more items than squares loads as a pool (poolIds) and
  *   shows one draw of 24. Hosting its id would deal every player a different
  *   24 from the pool, not the 24 on screen.
- * - A short legacy card is topped up from the library when it loads. Its row
- *   is still short, and a short card breaks the board (pre-flight finding 2).
+ * - A short legacy card has its empty squares filled in the pane. Its row is
+ *   still short, and a short card breaks the board (pre-flight finding 2).
  *
  * Anything else goes in as a draft, so what the host sees is what gets played.
  */

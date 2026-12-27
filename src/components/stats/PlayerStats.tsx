@@ -3,10 +3,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { computeAchievements, formatTime, formatPattern } from '@/lib/achievements';
-import { PlayerAvatar } from '@/components/ui/PlayerAvatar';
 import { isScoredRound } from '@/lib/game/stats';
 import type { Achievement } from '@/lib/achievements';
-import { SECTION_LABEL } from '@/lib/label';
 import { SkeletonRows } from '@/components/ui/skeleton-rows';
 import { LoadError } from '@/components/layout/LoadError';
 import { retryRead } from '@/lib/utils/retry';
@@ -21,13 +19,9 @@ interface StatsData {
 
 interface PlayerStatsProps {
   playerId: string;
-  displayName: string;
-  avatarUrl?: string | null;
-  /** When true, shows a compact single-section layout instead of the full card */
-  compact?: boolean;
 }
 
-export function PlayerStats({ playerId, displayName, avatarUrl, compact }: PlayerStatsProps) {
+export function PlayerStats({ playerId }: PlayerStatsProps) {
   const [stats, setStats] = useState<StatsData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -105,7 +99,7 @@ export function PlayerStats({ playerId, displayName, avatarUrl, compact }: Playe
   if (isLoading) {
     return (
       <SkeletonRows
-        count={compact ? 5 : 6}
+        count={5}
         label="Loading stats"
         className="grid grid-cols-3 gap-2 space-y-0"
         rowClassName="h-[60px]"
@@ -125,66 +119,24 @@ export function PlayerStats({ playerId, displayName, avatarUrl, compact }: Playe
 
   const unlockedCount = stats.achievements.filter((a) => a.unlocked).length;
 
-  if (compact) {
-    // Inline version for ProfileModal
-    return (
-      <div className="space-y-4">
-        {/* Stat pills */}
-        <div className="grid grid-cols-3 gap-2">
-          <StatPill label="Games" value={stats.totalGames} />
-          <StatPill label="Wins" value={stats.totalWins} highlight />
-          <StatPill label="Win %" value={`${winRate}%`} />
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <StatPill label="Best Time" value={formatTime(stats.bestTimeMs)} />
-          <StatPill label="Top Pattern" value={formatPattern(stats.topPattern)} />
-        </div>
-
-        {/* Badges */}
-        <div>
-          <p className="text-[13px] text-muted-foreground mb-2">
-            Badges — {unlockedCount}/{stats.achievements.length} Unlocked
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {stats.achievements.map((badge) => (
-              <BadgePip key={badge.id} badge={badge} />
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Full card layout for leaderboard/history
   return (
-    <div className="rounded-xl border border-border bg-card p-5 space-y-5">
-      {/* Player identity */}
-      <div className="flex items-center gap-3">
-        <PlayerAvatar
-          playerId={playerId}
-          displayName={displayName}
-          avatarUrl={avatarUrl}
-          size="md"
-        />
-        <div>
-          <p className="font-semibold">{displayName}</p>
-          <p className="text-[13px] text-muted-foreground">
-            {stats.totalGames} games · {unlockedCount} badges
-          </p>
-        </div>
-      </div>
-
-      {/* Stats grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+    <div className="space-y-4">
+      {/* Stat pills */}
+      <div className="grid grid-cols-3 gap-2">
         <StatPill label="Games" value={stats.totalGames} />
         <StatPill label="Wins" value={stats.totalWins} highlight />
         <StatPill label="Win %" value={`${winRate}%`} />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
         <StatPill label="Best Time" value={formatTime(stats.bestTimeMs)} />
+        <StatPill label="Top Pattern" value={formatPattern(stats.topPattern)} />
       </div>
 
       {/* Badges */}
       <div>
-        <p className={`${SECTION_LABEL} mb-2`}>Badges</p>
+        <p className="text-[13px] text-muted-foreground mb-2">
+          Badges — {unlockedCount}/{stats.achievements.length} Unlocked
+        </p>
         <div className="flex flex-wrap gap-2">
           {stats.achievements.map((badge) => (
             <BadgePip key={badge.id} badge={badge} />

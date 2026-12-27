@@ -61,11 +61,6 @@ export function discordAvatarUrl(value: unknown): string | null {
   return value;
 }
 
-/** Where a player's avatar lives: their own folder (the storage policy's owner check) and one fixed name. */
-export function avatarPath(playerId: string): string {
-  return `${playerId}/avatar`;
-}
-
 /** Where a game's logo lives: the owner's folder, named by the tag so a re-upload replaces it. */
 export function gameLogoPath(ownerPlayerId: string, tagId: string): string {
   return `${ownerPlayerId}/${tagId}.png`;

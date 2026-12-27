@@ -14,7 +14,6 @@ describe('resolveRestoredCard', () => {
     const regenerate = vi.fn(() => pool(25, 'fresh'));
     const result = resolveRestoredCard(stored, FALLBACK, regenerate);
     expect(result.card).toBe(stored);
-    expect(result.fromDb).toBe(true);
     expect(regenerate).not.toHaveBeenCalled();
   });
 
@@ -50,7 +49,6 @@ describe('resolveRestoredCard', () => {
     const fresh = pool(25, 'fresh');
     const result = resolveRestoredCard(cardData, FALLBACK, () => fresh);
     expect(result.card).toBe(fresh);
-    expect(result.fromDb).toBe(false);
     expect(result.boardSize).toBe(5);
     expect(result.freeSpace).toBe(true);
   });

@@ -29,7 +29,6 @@ export function RowGameMenu({
   games,
   value,
   onChange,
-  disabled,
   variant = 'row',
   label = 'Game',
   finalFocus,
@@ -37,7 +36,6 @@ export function RowGameMenu({
   games: Tag[];
   value: string | null;
   onChange: (gameTagId: string | null) => void;
-  disabled?: boolean;
   variant?: 'row' | 'field';
   /** The trigger's accessible name. */
   label?: string;
@@ -49,7 +47,6 @@ export function RowGameMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        disabled={disabled}
         aria-label={label}
         className={cn(
           'inline-flex shrink-0 items-center gap-1.5 border outline-none',

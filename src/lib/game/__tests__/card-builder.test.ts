@@ -140,7 +140,6 @@ describe('buildCardSet', () => {
       pool: POOL,
       slots: 24,
       mix: mix([RL, 12], [COD, 12]),
-      pinnedIds: [],
       rng: seededRng('night-1'),
       ...overrides,
     });
@@ -177,49 +176,6 @@ describe('buildCardSet', () => {
     expect(inLane(set, COD)).toHaveLength(18);
   });
 
-  it('places pins first and counts them against their lane', () => {
-    const pins = ['rl-03', 'rl-07', 'rl-11'];
-    const { set, mix: used } = build({ pinnedIds: pins });
-    expect(ids(set.slice(0, 3))).toEqual(pins);
-    expect(inLane(set, RL)).toHaveLength(12); // 3 pinned + 9 drawn, not 3 + 12
-    expect(inLane(set, COD)).toHaveLength(12);
-    expect(counts(used.lanes)).toEqual([12, 12]);
-  });
-
-  it('grows a lane whose pins exceed its count and shrinks the other', () => {
-    // Slider at 5 RL / 19 CoD, then 8 RL items pinned: the real split is 8 / 16.
-    const pins = POOL.filter((item) => item.gameTagId === RL).slice(0, 8).map((item) => item.id);
-    const { set, mix: used } = build({ mix: mix([RL, 5], [COD, 19]), pinnedIds: pins });
-    expect(counts(used.lanes)).toEqual([8, 16]);
-    expect(ids(inLane(set, RL)).sort()).toEqual([...pins].sort());
-    expect(set).toHaveLength(24);
-  });
-
-  it('shrinks the other lanes by largest remainder when pins take the space', () => {
-    // 8 RL / 9 CoD / 7 No Game, then 12 RL pinned: 12 slots left split 9:7 → 6.75 / 5.25 → 7 / 5.
-    const pins = POOL.filter((item) => item.gameTagId === RL).slice(0, 12).map((item) => item.id);
-    const { mix: used } = build({ mix: mix([RL, 8], [COD, 9], [null, 7]), pinnedIds: pins });
-    expect(counts(used.lanes)).toEqual([12, 7, 5]);
-  });
-
-  it('gives a pinned item whose game is not in the mix a lane of its own', () => {
-    const { set, mix: used } = build({ pinnedIds: ['ng-01', 'ng-02'] });
-    expect(used.lanes).toEqual([
-      { gameTagId: RL, count: 11 },
-      { gameTagId: COD, count: 11 },
-      { gameTagId: null, count: 2 },
-    ]);
-    expect(ids(inLane(set, null))).toEqual(['ng-01', 'ng-02']);
-  });
-
-  it('ignores pins that are not in the pool or repeated, and drops pins beyond the slots', () => {
-    expect(ids(build({ pinnedIds: ['nope', 'rl-01', 'rl-01'] }).set.slice(0, 1))).toEqual(['rl-01']);
-
-    const tooMany = POOL.slice(0, 10).map((item) => item.id);
-    const { set } = build({ slots: 8, pinnedIds: tooMany });
-    expect(ids(set)).toEqual(tooMany.slice(0, 8));
-  });
-
   it('caps a lane at its items and fills the rest from the other lane', () => {
     const pool = [...lane('rl', RL, 4), ...lane('cod', COD, 30)];
     const result = build({ pool });
@@ -248,15 +204,6 @@ describe('buildCardSet', () => {
     const a = build({ rng: seededRng('night-1') });
     const b = build({ rng: seededRng('night-1'), pool: [...POOL].reverse() });
     expect(ids(a.set)).toEqual(ids(b.set));
-  });
-
-  it('keeps pins through a reshuffle and re-rolls the rest', () => {
-    const pins = ['rl-01', 'cod-05'];
-    const a = build({ pinnedIds: pins, rng: seededRng('roll-1') });
-    const b = build({ pinnedIds: pins, rng: seededRng('roll-2') });
-    expect(ids(a.set.slice(0, 2))).toEqual(pins);
-    expect(ids(b.set.slice(0, 2))).toEqual(pins);
-    expect(ids(a.set.slice(2))).not.toEqual(ids(b.set.slice(2)));
   });
 
   it('treats a null or empty mix as an even draw over the whole pool', () => {

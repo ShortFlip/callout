@@ -68,7 +68,7 @@ describe('lanes and the default mix', () => {
 
   it('splits evenly across games with No Game at 0', () => {
     expect(defaultMix([RL, COD, null])).toEqual(mix([RL, 1], [COD, 1], [null, 0]));
-    const built = buildCardSet({ pool: POOL, slots: 24, mix: defaultMix([RL, COD, null]), pinnedIds: [], rng: rng() });
+    const built = buildCardSet({ pool: POOL, slots: 24, mix: defaultMix([RL, COD, null]), rng: rng() });
     expect(built.mix.lanes.map((l) => l.count)).toEqual([12, 12, 0]);
   });
 
@@ -169,17 +169,16 @@ describe('matchCardItems', () => {
       { text: 'Not In The Library' },
       { text: 'FREE', isFreeSpace: true },
     ];
-    const { squares, unmatched } = matchCardItems(items, POOL);
+    const squares = matchCardItems(items, POOL);
     expect(squares).toEqual([
       { text: 'Whatever It Was Called', libraryItemId: 'cod-02', gameTagId: COD },
       { text: 'RL ITEM 05', libraryItemId: 'rl-05', gameTagId: RL },
       { text: 'Not In The Library' },
     ]);
-    expect(unmatched).toBe(1);
   });
 
   it('never links two squares to one library item', () => {
-    const { squares } = matchCardItems([{ text: 'rl item 01' }, { text: 'RL item 01' }], POOL);
+    const squares = matchCardItems([{ text: 'rl item 01' }, { text: 'RL item 01' }], POOL);
     expect(squares[0].libraryItemId).toBe('rl-01');
     expect(squares[1].libraryItemId).toBeUndefined();
   });

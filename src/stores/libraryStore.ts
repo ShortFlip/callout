@@ -172,7 +172,7 @@ interface LibraryState {
   setGameLogo: (tagId: string, logo: { png: Blob; fullColour: boolean } | null) => Promise<boolean>;
 
   // ── Card ──
-  /** The draft saved in this browser, or a fresh 5×5 from an even mix of the owner's games. */
+  /** The draft saved in this browser, or an empty 5×5. */
   restoreDraft: () => void;
   newCard: () => void;
   loadCard: (card: CardTemplate) => void;
@@ -469,7 +469,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     loadCard(card) {
       const styles = (card.styles ?? {}) as CardStyles;
       const preset = CARD_PRESETS.some((p) => p.id === styles.preset) ? styles.preset! : 'default';
-      const { squares } = matchCardItems((card.items ?? []) as SquareItem[], get().items);
+      const squares = matchCardItems((card.items ?? []) as SquareItem[], get().items);
       const slots = slotsFor(card.board_size, card.free_space);
 
       const base: CardDraft = {

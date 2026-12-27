@@ -172,7 +172,7 @@ export function NewGameDialog({ open, onOpenChange, onCreated }: TagDialogProps)
 }
 
 /** New Tag: a name only. Extra tags filter the library; they never show on the board. */
-export function NewTagDialog({ open, onOpenChange, onCreated }: TagDialogProps) {
+export function NewTagDialog({ open, onOpenChange }: Omit<TagDialogProps, 'onCreated'>) {
   const createTag = useLibraryStore((s) => s.createTag);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -187,7 +187,6 @@ export function NewTagDialog({ open, onOpenChange, onCreated }: TagDialogProps) 
     if (!tag) return;
     setName('');
     onOpenChange(false);
-    onCreated?.(tag);
   }
 
   return (

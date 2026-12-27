@@ -287,8 +287,6 @@ export function useRealtimeRoom(
           useGameStore.getState().setOtherMarks(payload.playerId, payload.marks);
         })
 
-        // Host ended the game night — rooms.status is now 'finished' in the DB,
-        // so clients re-render the server component to reach the GameOver screen.
         // The host swapped one game's unmarked squares for another's on every
         // card. The new cards are already in game_players.card_data, so this
         // just rereads them — mine and everyone else's.
@@ -304,6 +302,8 @@ export function useRealtimeRoom(
           if (typeof payload.stylePreset === 'string') onStyleChangedRef.current?.(payload.stylePreset);
         })
 
+        // Host ended the game night — rooms.status is now 'finished' in the DB,
+        // so clients re-render the server component to reach the GameOver screen.
         .on('broadcast', { event: 'room_closed' }, () => {
           onRoomClosedRef.current?.();
         })
@@ -509,9 +509,9 @@ export function useRealtimeRoom(
   /**
    * Send a broadcast event to the room channel. Never silently drops: with no
    * channel (mid-backoff) or no server ack, the event is queued and flushed on
-   * the next SUBSCRIBED. Resolves true only when the server acked it.
+   * the next SUBSCRIBED.
    */
-  async function broadcast(event: string, payload: Record<string, unknown>): Promise<boolean> {
+  async function broadcast(event: string, payload: Record<string, unknown>): Promise<void> {
     const key = pendingKey(event, payload);
     const enqueue = () => {
       // Replace an older copy under the same key rather than stacking them.
@@ -520,16 +520,15 @@ export function useRealtimeRoom(
     const channel = channelRef.current;
     if (!channel) {
       enqueue();
-      return false;
+      return;
     }
     const result = await channel.send({ type: 'broadcast', event, payload });
     if (result !== 'ok') {
       enqueue();
-      return false;
+      return;
     }
     // A queued older copy is now stale; flushing it later would rewind marks.
     pendingRef.current = pendingRef.current.filter((p) => p.key !== key);
-    return true;
   }
 
   return {
