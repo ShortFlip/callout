@@ -4,7 +4,7 @@ import type { CardMix, LibraryItem, MixLane } from '@/types/library';
 
 /*
  * Pure maths behind the library's card pane: how many squares each game gets,
- * which items fill them, and swapping one item out. No Supabase, no React, so
+ * and which items fill them. No Supabase, no React, so
  * the rules are unit-tested (src/lib/game/__tests__/card-builder.test.ts) and
  * the UI only renders what these return.
  *
@@ -30,14 +30,9 @@ export interface MixAllocation {
 
 /** buildCardSet's answer. */
 export interface CardSet {
-  /** Pins first (in pin order), then the drawn items lane by lane. */
+  /** The drawn items, lane by lane. */
   set: SquareItem[];
-  /**
-   * The split actually used: pins win over the requested counts, caps apply,
-   * and a pinned item's lane that was missing from the mix is appended. This is
-   * what the slider should snap to ("pinning 8 RL with the slider at 5 moves
-   * the slider to 8").
-   */
+  /** The split actually used, after caps. */
   mix: CardMix;
   /** Lanes that asked for more squares than they have items. */
   capped: LaneKey[];
@@ -225,50 +220,13 @@ function compareLaneKeys(a: LaneKey, b: LaneKey): number {
 }
 
 /**
- * Pin-adjusted targets. A lane whose pins exceed its proportional share is
- * fixed at its pin count, and the slots left over are re-split across the
- * other lanes by largest remainder. Fixing a lane shrinks the others, which can
- * push another lane under its pins, so repeat until nothing changes (at most
- * one pass per lane).
- */
-function pinnedTargets(weights: number[], pins: number[], slots: number): number[] {
-  const fixed = weights.map(() => false);
-  for (;;) {
-    const free = weights.map((_, i) => i).filter((i) => !fixed[i]);
-    const reserved = pins.reduce((sum, p, i) => (fixed[i] ? sum + p : sum), 0);
-    const shares = largestRemainder(
-      free.map((i) => weights[i]),
-      slots - reserved,
-    );
-
-    const targets = pins.slice();
-    let changed = false;
-    free.forEach((laneIndex, f) => {
-      if (shares[f] < pins[laneIndex]) {
-        fixed[laneIndex] = true;
-        changed = true;
-      } else {
-        targets[laneIndex] = shares[f];
-      }
-    });
-    if (!changed) return targets;
-  }
-}
-
-/**
  * Build a card's set of items from the library.
  *
- * 1. Pins go in first and count against their lane. Pins not in the pool are
- *    ignored (there is nothing to put on the square), and pins beyond `slots`
- *    are dropped, since the board cannot hold them.
- * 2. A lane whose pins exceed its count grows to fit them; the other lanes
- *    shrink by largest remainder. A pinned item whose lane is not in the mix
- *    gets a lane of its own, appended with no weight of its own.
- * 3. Lanes are capped at their items and the shortfall moves to lanes that
+ * 1. Lanes are capped at their items and the shortfall moves to lanes that
  *    still have items (see allocateMix).
- * 4. The rest of each lane is drawn with the seeded rng, never repeating an
- *    item. The pool is sorted by id first so the result depends only on the
- *    items and the seed, not on the order the database returned them in.
+ * 2. Each lane is drawn with the seeded rng, never repeating an item. The pool
+ *    is sorted by id first so the result depends only on the items and the
+ *    seed, not on the order the database returned them in.
  *
  * An empty or null mix means "no preference": every lane in the pool joins,
  * weighted by how many items it has, which is an even draw across the whole
@@ -278,14 +236,12 @@ export function buildCardSet({
   pool,
   slots,
   mix,
-  pinnedIds,
   rng,
 }: {
   pool: LibraryItem[];
   slots: number;
   /** null (a legacy card's mix column) behaves like an empty mix. */
   mix: CardMix | null;
-  pinnedIds: string[];
   rng: () => number;
 }): CardSet {
   const total = Math.max(0, Math.floor(slots));
@@ -297,17 +253,8 @@ export function buildCardSet({
   }
   const items = [...byItemId.values()];
 
-  const pinned: LibraryItem[] = [];
-  const pinnedSet = new Set<string>();
-  for (const id of pinnedIds) {
-    const item = byItemId.get(id);
-    if (!item || pinnedSet.has(id) || pinned.length >= total) continue;
-    pinned.push(item);
-    pinnedSet.add(id);
-  }
-
   // Lanes: the mix's, or (empty mix) every lane in the pool weighted by size,
-  // No Game last. Then any pinned lane the mix left out.
+  // No Game last.
   let lanes: MixLane[] = mix?.lanes ?? [];
   if (lanes.length === 0) {
     lanes = [...countByLane(items).entries()]
@@ -315,31 +262,14 @@ export function buildCardSet({
       .map(([gameTagId, count]) => ({ gameTagId, count }));
   }
   const { keys, weights } = mergeLanes(lanes);
-  for (const item of pinned) {
-    const key = item.gameTagId ?? null;
-    if (!keys.includes(key)) {
-      keys.push(key);
-      weights.push(0);
-    }
-  }
 
   const laneItems = keys.map((key) => items.filter((item) => (item.gameTagId ?? null) === key));
-  const pins = keys.map((key) => pinned.filter((item) => (item.gameTagId ?? null) === key).length);
   const caps = laneItems.map((list) => list.length);
 
-  const targets = pinnedTargets(weights, pins, total);
+  const targets = largestRemainder(weights, total);
   const { counts, capped } = fillLanes(targets, weights, caps, total);
 
-  // Pins can never be cut: a lane's target is at least its pins, and its cap
-  // (the lane's items) includes the pins, so counts[i] >= pins[i] always.
-  const drawn: SquareItem[] = [];
-  laneItems.forEach((list, i) => {
-    const candidates = list.filter((item) => !pinnedSet.has(item.id));
-    const need = counts[i] - pins[i];
-    for (const item of fisherYates(candidates, rng).slice(0, need)) drawn.push(toSquare(item));
-  });
-
-  const set = [...pinned.map(toSquare), ...drawn];
+  const set = laneItems.flatMap((list, i) => fisherYates(list, rng).slice(0, counts[i]).map(toSquare));
   return {
     set,
     mix: { lanes: keys.map((gameTagId, i) => ({ gameTagId, count: counts[i] })) },
@@ -347,5 +277,3 @@ export function buildCardSet({
     shortBy: total - set.length,
   };
 }
-
-/** Case-insensitive, trimmed text key: how the library decides two items are the same. */

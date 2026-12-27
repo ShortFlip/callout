@@ -30,6 +30,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import { CardSplitWords } from '@/components/library/CardSplitWords';
+import { BTN_PRIMARY } from '@/components/library/GameGlyph';
 import type { CardTemplate } from '@/types/card';
 import type { GameMode } from '@/types/game';
 import { SkeletonRows } from '@/components/ui/skeleton-rows';
@@ -47,12 +48,6 @@ const GAME_MODES: { value: GameMode; label: string; description: string }[] = [
     description: 'Host calls items one at a time; only called squares can be marked.',
   },
 ];
-
-// A 150ms colour transition (the owner's motion rule). The Button primitive
-// now carries it too, so BTN only restates it; the primary one also gets a
-// hover it otherwise only has when it renders as a link.
-const BTN = 'transition-colors duration-150';
-const BTN_PRIMARY = 'transition-colors duration-150 hover:bg-primary/85 active:bg-primary/75';
 
 /** A selectable tile (game mode, a card): one look for both pickers. */
 function tileClass(selected: boolean): string {
@@ -331,7 +326,7 @@ export function CreateRoomDialog({ open, onOpenChange, card }: CreateRoomDialogP
                 <Link
                   href="/library"
                   onClick={() => onOpenChange(false)}
-                  className={buttonVariants({ variant: 'outline', className: BTN })}
+                  className={buttonVariants({ variant: 'outline' })}
                 >
                   <Plus strokeWidth={1.75} />
                   Build a Card
@@ -384,7 +379,7 @@ export function CreateRoomDialog({ open, onOpenChange, card }: CreateRoomDialogP
 
           {/* Actions */}
           <div className="flex justify-end gap-2 pt-1">
-            <Button variant="outline" className={BTN} onClick={() => onOpenChange(false)}>
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button

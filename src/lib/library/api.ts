@@ -337,11 +337,10 @@ export async function setGameLogo(
 /**
  * Give every saved card that shows this game the new logo, so a card saved
  * before the upload picks it up without being rebuilt. A card's legend is what
- * the board reads at play time. Returns how many cards changed.
+ * the board reads at play time.
  */
-export async function patchCardLegends(cards: CardTemplate[], gameTagId: string, logoUrl: string | null): Promise<number> {
+export async function patchCardLegends(cards: CardTemplate[], gameTagId: string, logoUrl: string | null): Promise<void> {
   const supabase = createClient();
-  let changed = 0;
   for (const card of cards) {
     const styles = (card.styles ?? {}) as CardStyles;
     const legend = Array.isArray(styles.legend) ? styles.legend : [];
@@ -360,9 +359,7 @@ export async function patchCardLegends(cards: CardTemplate[], gameTagId: string,
       .select('id');
     if (error) fail('patchCardLegends', `Could not update “${card.name}”.`, error);
     expectRows('patchCardLegends', `Could not update “${card.name}”. Refresh and try again.`, data?.length ?? 0, 1);
-    changed++;
   }
-  return changed;
 }
 
 /**

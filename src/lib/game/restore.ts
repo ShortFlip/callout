@@ -5,8 +5,6 @@ export interface RestoredCard {
   card: SquareItem[];
   boardSize: number;
   freeSpace: boolean;
-  /** True when the card came from game_players.card_data rather than a regeneration. */
-  fromDb: boolean;
 }
 
 /**
@@ -38,11 +36,10 @@ export function resolveRestoredCard(
         card,
         boardSize: side,
         freeSpace: card.some((item) => item?.isFreeSpace === true),
-        fromDb: true,
       };
     }
   }
-  return { card: regenerate(), ...fallback, fromDb: false };
+  return { card: regenerate(), ...fallback };
 }
 
 /**

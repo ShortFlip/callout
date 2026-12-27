@@ -1,4 +1,3 @@
-import { cn } from '@/lib/utils';
 import type { ItemHeat } from '@/lib/library/heat';
 import { hitRate } from '@/lib/library/heat';
 
@@ -17,7 +16,6 @@ export function heatColor(rate: number): string {
 
 interface HeatMeterProps {
   heat: ItemHeat | undefined;
-  className?: string;
 }
 
 /**
@@ -25,11 +23,11 @@ interface HeatMeterProps {
  * in the same column; an item that never appeared shows "New", not 0%, because
  * no history is not the same as never marked.
  */
-export function HeatMeter({ heat, className }: HeatMeterProps) {
+export function HeatMeter({ heat }: HeatMeterProps) {
   const rate = hitRate(heat);
   const title = heat && rate !== null ? `Marked ${heat.marked} of ${heat.appearances} times` : 'Never On A Card Yet';
   return (
-    <span className={cn('flex w-16 shrink-0 items-center gap-1.5', className)} title={title} data-testid="item-heat">
+    <span className="flex w-16 shrink-0 items-center gap-1.5" title={title} data-testid="item-heat">
       {rate === null ? (
         <span className="w-full text-right text-[13px] text-muted-foreground/70">New</span>
       ) : (

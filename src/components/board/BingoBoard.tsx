@@ -6,7 +6,7 @@ import { squareGame } from '@/lib/library/legend';
 import type { SquareItem, CardStyles } from '@/types/card';
 
 /** Frame padding that matches each grid gap (literal classes, so Tailwind keeps them). */
-const FRAME_PADDING: Record<string, string> = { 'gap-1': 'p-1', 'gap-1.5': 'p-1.5', 'gap-2': 'p-2', 'gap-3': 'p-3' };
+const FRAME_PADDING: Record<string, string> = { 'gap-1': 'p-1', 'gap-2': 'p-2' };
 
 // Pre-declare all grid sizes so Tailwind includes them in the build
 const GRID_COLS: Record<number, string> = {
@@ -20,7 +20,6 @@ interface BingoBoardProps {
   items: SquareItem[];
   boardSize: number;
   styles?: CardStyles;
-  className?: string;
   // game props
   markedIndices?: Set<number>;
   calledIndices?: Set<number>;
@@ -40,7 +39,6 @@ export function BingoBoard({
   items,
   boardSize,
   styles,
-  className,
   markedIndices,
   calledIndices,
   onMarkSquare,
@@ -64,18 +62,14 @@ export function BingoBoard({
         styles?.cardBg && (FRAME_PADDING[gapClass] ?? 'p-1'),
         styles?.cardBg && 'rounded-xl',
         GRID_COLS[boardSize] ?? 'grid-cols-5',
-        className,
       )}
     >
       {Array.from({ length: total }, (_, gridIndex) => {
         // `items` is always a full generated card with FREE flagged in place.
         // FREE is wherever that flag is — 3×3/4×4 put it at a random square,
         // so the old positional centre insert would draw it in the wrong spot.
-        const isFreeSpace = items[gridIndex]?.isFreeSpace === true;
-
-        const item = isFreeSpace
-          ? { text: 'FREE', isFreeSpace: true }
-          : (items[gridIndex] ?? { text: '' });
+        const item = items[gridIndex] ?? { text: '' };
+        const isFreeSpace = item.isFreeSpace === true;
 
         return (
           // Each cell is its own @container so cqw units inside BingoSquare

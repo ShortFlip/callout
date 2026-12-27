@@ -12,7 +12,7 @@ interface MixControlProps {
   /** The lanes on offer: games with items (tag order), then No Game. */
   lanes: LaneKey[];
   games: Tag[];
-  /** Squares per lane on the card right now: the real split, pins included. */
+  /** Squares per lane on the card right now: the real split. */
   counts: Map<LaneKey, number>;
   /** Items per lane in the pool, for the "Only 4" caps and the rebalance. */
   available: Map<LaneKey, number>;

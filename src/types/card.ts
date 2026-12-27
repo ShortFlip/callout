@@ -7,7 +7,6 @@ export type CardTemplate = Database['public']['Tables']['card_templates']['Row']
 export interface SquareItem {
   text?: string;
   imageUrl?: string;
-  clue?: string;       // optional hint shown to host when calling this item
   // Set by generateCard on the FREE centre square. Never in a template's items,
   // but game_players.card_data stores it, and restore/History read it back.
   isFreeSpace?: boolean;

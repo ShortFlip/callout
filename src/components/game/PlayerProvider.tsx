@@ -145,9 +145,8 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
   }
 
   /**
-   * Point this browser at the player whose claim code is in the URL, the same
-   * read-only re-point ProfileModal's Claim does, then drop the param so a
-   * refresh or a copied address bar never re-claims.
+   * Point this browser at the player whose claim code is in the URL
+   * (read-only: no row changes), then drop the param so a refresh or a copied address bar never re-claims.
    */
   async function applyClaimLink(supabase: ReturnType<typeof createClient>) {
     const url = new URL(window.location.href);
@@ -158,7 +157,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
     window.history.replaceState(null, '', url.pathname + url.search + url.hash);
 
     try {
-      // Through claim_player, the same RPC as ProfileModal's Claim: claim_code
+      // Through the claim_player RPC: claim_code
       // is not readable on the table (migration 20261007000000), so a direct
       // .eq('claim_code') would be refused and every link would fail.
       const { data, error } = await supabase
@@ -173,7 +172,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
       toast.success(`Welcome back, ${data.display_name}`);
     } catch (err) {
       // Fall through to whoever this browser already is; the code still works
-      // by hand in the Profile modal.
+      // by hand in the first-sign-in prompt.
       console.error('Claim link failed:', err);
       toast.error('Could not check that link. Try again.');
     }

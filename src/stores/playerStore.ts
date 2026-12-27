@@ -12,7 +12,6 @@ interface PlayerState {
   setLoading: (loading: boolean) => void;
   // Merge partial updates into the current player (e.g. after profile save)
   updatePlayer: (updates: Partial<Player>) => void;
-  clearPlayer: () => void;
 }
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
@@ -28,7 +27,4 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const { player } = get();
     if (player) set({ player: { ...player, ...updates } });
   },
-
-  // Used on sign-out — resets to unauthenticated state
-  clearPlayer: () => set({ player: null, isLoading: false }),
 }));

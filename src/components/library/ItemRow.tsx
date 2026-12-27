@@ -39,7 +39,7 @@ interface ItemRowProps {
 
 /**
  * One library item: select, game icon, text (click to edit), its extra tags,
- * its game, and "+" to pin it onto the card. Memoised: a library can run to
+ * its game, and "+" to add it to the card. Memoised: a library can run to
  * hundreds of rows and most renders change one of them.
  */
 export const ItemRow = memo(function ItemRow({
@@ -102,10 +102,10 @@ export const ItemRow = memo(function ItemRow({
         selected ? 'bg-primary/10' : 'hover:bg-muted/40',
       )}
     >
-      {/* Keyed by the flash number, so lighting the same row again remounts it and replays the fade. */}
       {/* Amber edge = on the card; replaces a column of identical checkmarks. */}
       {onCard && <span aria-hidden title="On The Card" className="absolute inset-y-0 left-0 w-0.5 bg-accent" />}
-      {flash > 0 &&<span key={flash} aria-hidden data-testid="item-flash" className="item-flash pointer-events-none absolute inset-0 -z-10" />}
+      {/* Keyed by the flash number, so lighting the same row again remounts it and replays the fade. */}
+      {flash > 0 && <span key={flash} aria-hidden data-testid="item-flash" className="item-flash pointer-events-none absolute inset-0 -z-10" />}
       <Checkbox
         checked={selected}
         onCheckedChange={() => onToggleSelected(item.id)}

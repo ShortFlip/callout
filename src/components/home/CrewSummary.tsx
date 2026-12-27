@@ -8,6 +8,7 @@ import { PlayerAvatar } from '@/components/ui/PlayerAvatar';
 import { loadCoPlayerRecords } from '@/lib/game/co-players';
 import { buildLeaderboard, lastNight, type LastNight, type LeaderboardRow } from '@/lib/game/stats';
 import { cn } from '@/lib/utils';
+import { formatNightDate } from '@/lib/utils/night-date';
 import { retryRead } from '@/lib/utils/retry';
 import { LoadError } from '@/components/layout/LoadError';
 
@@ -95,7 +96,7 @@ export function useCrewSummary() {
           plate="border-primary/40 bg-primary/15"
           // `!` because `.glass` is unlayered CSS and would otherwise beat the utility.
           hover="hover:border-primary/45!"
-          label={ready && crew.night ? `Last Night · ${formatNight(crew.night.startedAt)}` : 'Last Night'}
+          label={ready && crew.night ? `Last Night · ${formatNightDate(crew.night.startedAt)}` : 'Last Night'}
           loading={crew === null}
           person={ready && crew.night?.winner ? crew.night.winner : null}
           detail={
@@ -189,8 +190,4 @@ function StatTile({ href, icon, plate, hover, label, loading, person, detail }: 
 
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
-}
-
-function formatNight(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }

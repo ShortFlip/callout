@@ -37,10 +37,9 @@ export function ProfileModal({ open, onOpenChange }: ProfileModalProps) {
   const [isSaving, setIsSaving] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
 
-  // The modal is also opened from the header, which flips `open` without going
-  // through handleOpen — and identity resolves after first render, so the
-  // useState initializer above sees a null player. Without this the name field
-  // opens blank. (Seen live after a claim-code swap.) Synced during render
+  // Identity resolves after first render, so the useState initializer above
+  // sees a null player. Without this the name field opens blank. (Seen live
+  // after a claim-code swap.) Synced during render
   // rather than in an effect, so the blank field never paints for a frame
   // (react-hooks/set-state-in-effect). Null while closed, so reopening with the
   // same name still resets the field.
@@ -49,16 +48,6 @@ export function ProfileModal({ open, onOpenChange }: ProfileModalProps) {
   if (nameSyncKey !== syncedNameKey) {
     setSyncedNameKey(nameSyncKey);
     if (nameSyncKey !== null) setDisplayName(nameSyncKey);
-  }
-
-  // Reset local state when modal opens
-  function handleOpen(nextOpen: boolean) {
-    if (nextOpen) {
-      setDisplayName(player?.display_name ?? '');
-      setPreviewUrl(null);
-      setPendingFile(null);
-    }
-    onOpenChange(nextOpen);
   }
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -138,7 +127,7 @@ export function ProfileModal({ open, onOpenChange }: ProfileModalProps) {
   const currentAvatarUrl = previewUrl ?? player.avatar_url;
 
   return (
-    <Dialog open={open} onOpenChange={handleOpen}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       {/* Taller than a 1280×800 window once the stats and badges render, and
           the dialog is centred with no scroll of its own, so its top and its
           badges were cut off. Capped at the viewport, it scrolls instead, with

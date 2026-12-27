@@ -19,6 +19,7 @@ import type { SquareItem, CardStyles } from '@/types/card';
 import { SECTION_LABEL } from '@/lib/label';
 import { SkeletonRows } from '@/components/ui/skeleton-rows';
 import { LoadError } from '@/components/layout/LoadError';
+import { formatNightDate } from '@/lib/utils/night-date';
 import { retryRead } from '@/lib/utils/retry';
 
 /** One player's card in one round. */
@@ -41,7 +42,6 @@ interface Round {
   roundNumber: number;
   status: string;
   winPattern: string | null;
-  startedAt: string;
   players: RoundPlayer[];
 }
 
@@ -74,7 +74,6 @@ interface GameEmbed {
       name: string;
       board_size: number;
       styles: unknown;
-      free_space: boolean;
     } | null;
   } | null;
 }
@@ -121,7 +120,7 @@ function HistoryPageContent() {
               rooms!games_room_id_fkey (
                 name, join_code,
                 card_templates!rooms_template_id_fkey (
-                  name, board_size, styles, free_space
+                  name, board_size, styles
                 )
               )
             ),
@@ -181,7 +180,6 @@ function HistoryPageContent() {
           roundNumber: game.round_number,
           status: game.status,
           winPattern: game.win_pattern,
-          startedAt: game.started_at,
           players: [],
         };
         roundsByGame.set(game.id, round);
@@ -297,10 +295,6 @@ export default function HistoryPage() {
       <HistoryPageContent />
     </Suspense>
   );
-}
-
-function formatNightDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 function NightButton({
@@ -490,7 +484,7 @@ function CardSnapshot({ entry, night }: { entry: RoundPlayer; night: Night }) {
             squareClassName={cn(
               'rounded-[6px]',
               night.boardSize >= 6
-                ? 'text-[clamp(11px,12cqw,11px)]'
+                ? 'text-[11px]'
                 : 'text-[clamp(11px,13cqw,12px)]',
             )}
           />

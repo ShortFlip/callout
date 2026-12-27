@@ -10,16 +10,15 @@ interface GameGlyphProps {
   game: Tag | null | undefined;
   /** 16 in rows and panes, 14 inside chips (the icon rule); larger only in the logo preview. */
   size?: number;
-  className?: string;
 }
 
 /**
  * A game's lookalike icon in its colour. With no game it still takes up the
  * same square, so the text beside it starts at the same x on every row.
  */
-export function GameGlyph({ game, size = 16, className }: GameGlyphProps) {
+export function GameGlyph({ game, size = 16 }: GameGlyphProps) {
   if (!game?.icon) {
-    return <span aria-hidden className={cn('inline-block shrink-0', className)} style={{ width: size, height: size }} />;
+    return <span aria-hidden className="inline-block shrink-0" style={{ width: size, height: size }} />;
   }
   return (
     <GameMark
@@ -27,7 +26,6 @@ export function GameGlyph({ game, size = 16, className }: GameGlyphProps) {
       color={game.color ? GAME_COLORS[game.color] : undefined}
       logoUrl={game.logoUrl}
       grow
-      className={className}
       style={{ width: size, height: size }}
     />
   );

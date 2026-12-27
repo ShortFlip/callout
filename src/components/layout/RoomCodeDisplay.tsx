@@ -9,7 +9,6 @@ import { SECTION_LABEL } from '@/lib/label';
 
 interface RoomCodeDisplayProps {
   code: string;
-  className?: string;
 }
 
 /**
@@ -22,7 +21,7 @@ interface RoomCodeDisplayProps {
  * display size for the friend who would rather hear it; it is select-all, so
  * it can still be copied by hand.
  */
-export function RoomCodeDisplay({ code, className }: RoomCodeDisplayProps) {
+export function RoomCodeDisplay({ code }: RoomCodeDisplayProps) {
   const [copied, setCopied] = useState(false);
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -43,7 +42,7 @@ export function RoomCodeDisplay({ code, className }: RoomCodeDisplayProps) {
   }
 
   return (
-    <div className={cn('flex flex-col items-center gap-4', className)}>
+    <div className="flex flex-col items-center gap-4">
       <div className="flex flex-col items-center gap-2">
         <p className={SECTION_LABEL}>
           Room Code

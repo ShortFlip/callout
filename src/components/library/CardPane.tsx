@@ -117,7 +117,7 @@ export function CardPane() {
 
   /**
    * A saved card shown exactly as saved is hosted by its id; anything else
-   * (unsaved, edited, a pool draw, a topped-up legacy card) is inserted first
+   * (unsaved, edited, a pool draw, a filled-in legacy card) is inserted first
    * as its own saved = false row. hostCardFor decides.
    */
   function onHost() {

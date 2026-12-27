@@ -57,7 +57,7 @@ export type GamePlayerRow = NonNullable<Awaited<ReturnType<typeof readGamePlayer
  * them, and a heard retraction is not undone by a row whose `won = false`
  * write is still landing. Without it every field is taken from the DB.
  *
- * Returns false when the read failed. The rejoin path uses the two halves
+ * The rejoin path uses the two halves
  * (readGamePlayers, applyGamePlayers) itself, so nothing shows until all of it
  * has been read.
  */
@@ -70,18 +70,17 @@ export async function loadGamePlayers(
     includeMyCard = false,
     catchUp,
   }: { quiet?: boolean; includeMyCard?: boolean; catchUp?: CatchUpGuard } = {},
-): Promise<boolean> {
+): Promise<void> {
   const rows = await readGamePlayers(supabase, gameId);
   if (!rows) {
     // Generic copy — never surface raw DB error text. The store is left as it
     // was so a transient failure doesn't wipe boards we already have. A caller
     // that retries passes `quiet` and does its own single warning.
     if (!quiet) toast.error("Couldn't load other boards");
-    return false;
+    return;
   }
 
   applyGamePlayers(rows, gameId, selfPlayerId, { includeMyCard, catchUp });
-  return true;
 }
 
 /**

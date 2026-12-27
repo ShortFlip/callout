@@ -16,9 +16,6 @@ import { SkeletonRows } from '@/components/ui/skeleton-rows';
 import { LoadError } from '@/components/layout/LoadError';
 import { retryRead } from '@/lib/utils/retry';
 
-// A 150ms colour transition (the owner's motion rule); the Button primitive now carries it too.
-const BTN = 'transition-colors duration-150';
-
 // Uniform columns that add more as the window widens instead of stretching
 // each card (design rules 25 and 34).
 const CARD_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(188px,1fr))] gap-3';
@@ -109,7 +106,7 @@ export function TemplateList({ selectedId, onHost }: TemplateListProps) {
   }
 
   const openLibrary = (
-    <Link href="/library" className={buttonVariants({ variant: 'outline', className: BTN })}>
+    <Link href="/library" className={buttonVariants({ variant: 'outline' })}>
       <Library strokeWidth={1.75} />
       Open Library
     </Link>
@@ -175,7 +172,7 @@ export function TemplateList({ selectedId, onHost }: TemplateListProps) {
                 <div className="mt-auto flex gap-1.5">
                   <Button
                     variant={selected ? 'default' : 'outline'}
-                    className={`${BTN} min-w-0 flex-1`}
+                    className="min-w-0 flex-1"
                     onClick={() => onHost(card)}
                     aria-pressed={selected}
                   >
@@ -185,7 +182,7 @@ export function TemplateList({ selectedId, onHost }: TemplateListProps) {
                     href={`/library?card=${card.id}`}
                     aria-label={`Edit ${card.name}`}
                     title="Edit"
-                    className={buttonVariants({ variant: 'outline', size: 'icon', className: BTN })}
+                    className={buttonVariants({ variant: 'outline', size: 'icon' })}
                   >
                     <Pencil strokeWidth={1.75} />
                   </Link>
@@ -194,7 +191,7 @@ export function TemplateList({ selectedId, onHost }: TemplateListProps) {
                     size="icon"
                     aria-label={`Remove ${card.name}`}
                     title="Remove"
-                    className={`${BTN} text-destructive hover:border-destructive hover:text-destructive active:bg-destructive/15`}
+                    className="text-destructive hover:border-destructive hover:text-destructive active:bg-destructive/15"
                     onClick={() => void remove(card)}
                   >
                     <BookmarkMinus strokeWidth={1.75} />

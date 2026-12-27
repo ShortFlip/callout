@@ -13,9 +13,6 @@ import { CARD_PRESETS } from '@/lib/card-styles';
 import { cn } from '@/lib/utils';
 import type { SwapPlan, SwapReplacements } from '@/lib/game/swap-games';
 
-/** A game the round's cards actually use, named (and marked) from the card's legend. */
-export type SwapGameOption = SwapSide;
-
 /** The host request in flight, if any. Owned by RoomClient, so header and banner agree. */
 export type HostAction = 'new-round' | 'end-night';
 
@@ -28,7 +25,7 @@ interface HostControlsProps {
    * Games on this round's cards. Two or more turns on the swap control; the
    * header passes it, the win banner does not (see GameView).
    */
-  swapGames?: SwapGameOption[];
+  swapGames?: SwapSide[];
   onSwapGames?: (dropGameTagId: string, targetGameTagId: string, replacements: SwapReplacements) => Promise<void>;
   /** Loads what the swap picker lists. Required alongside onSwapGames. */
   onLoadSwapPlan?: (dropGameTagId: string, targetGameTagId: string) => Promise<SwapPlan>;
@@ -62,7 +59,7 @@ export function HostControls({
   stylePreset,
   onSetStyle,
 }: HostControlsProps) {
-  const [pending, setPending] = useState<{ drop: SwapGameOption; target: SwapGameOption } | null>(null);
+  const [pending, setPending] = useState<{ drop: SwapSide; target: SwapSide } | null>(null);
   const games = swapGames ?? [];
   const canSwap = !!onSwapGames && !!onLoadSwapPlan && games.length >= 2;
 
