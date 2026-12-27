@@ -1,8 +1,57 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+
+/* The state selectors the shadcn/ui components use (data-open:, data-checked:).
+   Copied from shadcn/tailwind.css, so its 160 packages are not installed for
+   these few lines. A new component may need another one from that file. */
+@custom-variant data-open {
+  &:where([data-state="open"]),
+  &:where([data-open]:not([data-open="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-closed {
+  &:where([data-state="closed"]),
+  &:where([data-closed]:not([data-closed="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-checked {
+  &:where([data-state="checked"]),
+  &:where([data-checked]:not([data-checked="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-unchecked {
+  &:where([data-state="unchecked"]),
+  &:where([data-unchecked]:not([data-unchecked="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-disabled {
+  &:where([data-disabled="true"]),
+  &:where([data-disabled]:not([data-disabled="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-horizontal {
+  &:where([data-orientation="horizontal"]) {
+    @slot;
+  }
+}
+
+@custom-variant data-vertical {
+  &:where([data-orientation="vertical"]) {
+    @slot;
+  }
+}
 
 @theme inline {
   --color-background: var(--background);
@@ -45,35 +94,7 @@
   --radius-4xl: 10px;
 }
 
-/* Light mode — secondary, used when dark class is absent */
 :root {
-  --background: oklch(0.97 0.002 247);
-  --foreground: oklch(0.14 0.01 271);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.14 0.01 271);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.14 0.01 271);
-  /* Electric violet stays consistent across modes */
-  --primary: oklch(0.52 0.26 278);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.92 0.005 247);
-  --secondary-foreground: oklch(0.14 0.01 271);
-  --muted: oklch(0.94 0.003 247);
-  --muted-foreground: oklch(0.50 0.015 240);
-  /* Warm amber for marked/accent states */
-  --accent: oklch(0.77 0.175 70);
-  --accent-foreground: oklch(0.14 0 0);
-  /* Rose for errors and destructive actions */
-  --destructive: oklch(0.64 0.22 13);
-  --border: oklch(0.88 0.005 247);
-  --input: oklch(0.88 0.005 247);
-  --ring: oklch(0.52 0.26 278);
-  /* Emerald for win states and success */
-  --success: oklch(0.70 0.175 162);
-  /* Grid line default — subtle separator between squares */
-  --grid-line: oklch(0.78 0.005 247);
-  /* Gold darkened for the light ground so it stays legible as text. */
-  --gold: oklch(0.62 0.14 88);
   --radius: 0.5rem;
 }
 
