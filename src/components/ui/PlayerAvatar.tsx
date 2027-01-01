@@ -2,7 +2,8 @@
 
 import Image from 'next/image';
 import { cn } from '@/lib/utils';
-import { playerColor, getInitials } from '@/lib/utils/player-color';
+import { usePlayer } from '@/hooks/usePlayer';
+import { getInitials } from '@/lib/utils/initials';
 import { discordAvatarUrl, ownStorageUrl } from '@/lib/storage-url';
 
 const SIZE_CLASSES = {
@@ -33,6 +34,7 @@ export function PlayerAvatar({
   initials,
   className,
 }: PlayerAvatarProps) {
+  const { player } = usePlayer();
   const sizeClass = SIZE_CLASSES[size];
   // Only our own avatars bucket is drawn (anyone can write avatar_url, and an
   // outside host would see every friend's IP). A blob: URL is the Profile
@@ -60,11 +62,13 @@ export function PlayerAvatar({
   return (
     <div
       className={cn(
-        'rounded-full flex items-center justify-center font-bold text-white shrink-0',
+        // No picture: initials in one of the app's two people colours, mine or
+        // theirs. One colour per player would mean nothing anywhere else.
+        'rounded-full flex items-center justify-center font-semibold text-ink shrink-0',
+        player?.id === playerId ? 'bg-primary' : 'bg-theirs',
         sizeClass,
         className,
       )}
-      style={{ background: playerColor(playerId) }}
     >
       {initials ?? getInitials(displayName)}
     </div>

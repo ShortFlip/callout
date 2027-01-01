@@ -1,27 +1,27 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { Loader2, Play } from 'lucide-react';
+import { Crown, Loader2 } from 'lucide-react';
 import { RoomCodeDisplay } from '@/components/layout/RoomCodeDisplay';
-import { CardPreview } from '@/components/board/CardPreview';
-import { CardSplitWords } from '@/components/library/CardSplitWords';
+import { BrandLink, MainNav, TopBar } from '@/components/layout/TopBar';
+import { BingoBoard } from '@/components/board/BingoBoard';
+import { BoardSkeleton } from '@/components/board/BoardSkeleton';
 import { TakeHost, type HostOffer } from '@/components/game/TakeHost';
 import { PlayerAvatar } from '@/components/ui/PlayerAvatar';
 import { createClient } from '@/lib/supabase/client';
 import { startFirstRound } from '@/lib/game/create-round';
 import { loadCoPlayerRecords } from '@/lib/game/co-players';
-import { cardSplit } from '@/lib/library/hosting';
+import { previewSquares } from '@/lib/library/preview';
 import { formatPattern } from '@/lib/achievements';
-import { PILL } from '@/lib/pill';
+import { BTN_MAIN } from '@/lib/main-button';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
 import { LoadError } from '@/components/layout/LoadError';
 import { retryRead } from '@/lib/utils/retry';
 import { parseCardRow, parseWinPatterns } from '@/lib/card-data';
 import type { Room, RoomSettings, GameStartedPayload } from '@/types/game';
 import type { PresencePlayer, ConnectionState } from '@/hooks/useRealtimeRoom';
-import type { CardTemplate } from '@/types/card';
+import type { CardStyles, CardTemplate } from '@/types/card';
 
 /** One card template, retried on a flaky read. Holds no React state. */
 function readTemplate(templateId: string) {
@@ -65,7 +65,7 @@ export function GameLobby({
   const [templateFailed, setTemplateFailed] = useState(false);
   const [crew, setCrew] = useState<Omit<SeatInfo, 'present'>[]>([]);
 
-  // Tonight's card for the preview and the Rules board line. Start re-reads it
+  // Tonight's card for the preview. Start re-reads it
   // anyway, so a card edited while everyone waits still plays as edited.
   // Also Try Again's handler, so it lives outside the effect.
   const loadTemplate = useCallback(
@@ -158,113 +158,82 @@ export function GameLobby({
   const settings = room.settings as Partial<RoomSettings> | null;
   const patterns = parseWinPatterns(settings?.winPatterns);
 
-  // Wide layout (2026-10-05): the code, invite and Start in a left column; who
-  // is here, tonight's card and the rules on the right. Fixed to the window
-  // height so nothing scrolls at 1280×800.
+  const squares = useMemo(() => (template ? previewSquares(template) : []), [template]);
+
   return (
-    <main className="grid h-screen min-h-[720px] grid-cols-[400px_1fr] gap-5 px-10 pt-14 pb-7">
-      <section className="glass flex min-h-0 flex-col items-center gap-5 rounded-2xl p-7 text-center">
-        {room.name && <p className="text-[15px] font-medium text-muted-foreground">{room.name}</p>}
-        <RoomCodeDisplay code={room.join_code} />
-        <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
-          <span className={`w-2 h-2 rounded-full ${connection === 'live' ? 'bg-success animate-pulse motion-reduce:animate-none' : 'bg-muted-foreground'}`} />
-          {connection === 'live' ? 'Connected' : 'Connecting…'}
-        </div>
+    <main className="fit-screen grid h-screen grid-rows-[auto_minmax(0,1fr)] gap-6 px-10 py-6 text-[1.0625rem] leading-tight text-muted-foreground">
+      <TopBar left={<BrandLink />} right={<MainNav />}>
+        {/* Said only when it is news: a live room needs no badge. */}
+        {connection !== 'live' && <span role="status">Connecting…</span>}
+      </TopBar>
 
-        {/* Start sits at the bottom, under a line naming who is still out. */}
-        <div className="mt-auto flex w-full flex-col items-center gap-3">
-          {isHost ? (
-            <Button
-              size="lg"
-              className="h-12 w-full gap-2 text-base"
-              onClick={handleStartGame}
-              disabled={isStarting || presentPlayers.length < 2}
-            >
-              {isStarting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-              {isStarting ? 'Starting…' : 'Start Game'}
-            </Button>
-          ) : hostOffer ? (
-            <TakeHost offer={hostOffer} layout="stack" />
-          ) : (
-            // A breathing dot rather than a spinner: nothing is loading, the
-            // room is just live and waiting on a person (design rule 61).
-            <div className="flex items-center gap-2 text-muted-foreground" role="status">
-              <span className="size-2 rounded-full bg-success animate-pulse motion-reduce:animate-none" aria-hidden />
-              <span className="text-sm">Waiting for the host to start…</span>
-            </div>
-          )}
-          <p className="text-[13px] text-muted-foreground">
-            {isHost && presentPlayers.length < 2
-              ? 'Need at least one other player'
-              : `${presentPlayers.length} of ${seats.length} here${missing.length > 0 ? ` · waiting on ${nameList(missing)}` : ''}`}
-          </p>
-        </div>
-      </section>
+      <div className="grid min-h-0 grid-cols-[minmax(0,1fr)_minmax(0,38rem)] gap-10">
+        <section className="flex min-h-0 flex-col items-start justify-between gap-6">
+          <RoomCodeDisplay code={room.join_code} />
 
-      <div className="grid min-h-0 grid-rows-[1fr_auto] gap-5">
-        <section className="glass flex min-h-0 flex-col gap-4 rounded-2xl p-5">
-          <div className="flex items-baseline justify-between">
-            <h2 className="font-display text-lg font-bold">Players</h2>
-            <span className="tabular-nums text-[13px] text-muted-foreground">{presentPlayers.length} here</span>
-          </div>
-          {/* Fixed-height seats centred in the panel: a row of people on a
-              stage, not columns stretched to fill it. */}
-          <ul className="flex min-h-0 flex-1 flex-wrap content-center justify-center gap-3 overflow-y-auto">
+          <ul aria-label="Players" className="flex min-h-0 max-w-full flex-wrap gap-x-6 gap-y-4 overflow-y-auto">
             {seats.map((seat) => (
-              <Seat key={seat.playerId} seat={seat} isHost={seat.playerId === hostId} droppedOut={seat.playerId === hostId && hostOffer?.kind === 'over'} />
+              <Seat key={seat.playerId} seat={seat} isHost={seat.playerId === hostId} />
             ))}
           </ul>
+
+          <div className="flex min-h-[3.25rem] flex-wrap items-center gap-x-6 gap-y-2">
+            {isHost ? (
+              <button
+                type="button"
+                className={BTN_MAIN}
+                onClick={handleStartGame}
+                disabled={isStarting || presentPlayers.length < 2}
+                aria-busy={isStarting || undefined}
+              >
+                {isStarting && <Loader2 className="size-5 animate-spin motion-reduce:animate-none" />}
+                {isStarting ? 'Starting…' : 'Start Game'}
+              </button>
+            ) : hostOffer ? (
+              <TakeHost offer={hostOffer} />
+            ) : (
+              <span role="status">Waiting For The Host To Start</span>
+            )}
+            <span className="tabular-nums">
+              {isHost && presentPlayers.length < 2
+                ? 'Needs One More Player'
+                : `${presentPlayers.length} Here${missing.length > 0 ? `, Waiting On ${nameList(missing)}` : ''}`}
+            </span>
+          </div>
         </section>
 
-        <div className="grid grid-cols-2 gap-5">
-          <section className="glass flex gap-4 rounded-2xl p-5">
-            {template ? (
-              <>
-                <CardPreview card={template} className="size-[148px] shrink-0" />
-                <div className="min-w-0 space-y-1">
-                  <h2 className="font-display text-lg font-bold">Tonight&apos;s Card</h2>
-                  <p className="truncate text-sm font-semibold">{template.name}</p>
-                  <p className="text-[13px] text-muted-foreground">
-                    <CardSplitWords split={cardSplit(template)} />
-                  </p>
-                </div>
-              </>
-            ) : templateFailed && room.template_id ? (
-              // Start re-reads the card itself, so a failed preview never blocks the night.
-              <div className="flex w-full flex-col gap-3">
-                <h2 className="font-display text-lg font-bold">Tonight&apos;s Card</h2>
-                <LoadError
-                  layout="row"
-                  title="Couldn't Load The Card"
-                  note="The game still starts fine."
-                  onRetry={() => loadTemplate(room.template_id!)}
-                />
+        <section aria-label="Tonight's card" className="grid min-h-0 grid-rows-[minmax(0,1fr)_2.5rem] gap-3">
+          {templateFailed && room.template_id && !template ? (
+            // Start re-reads the card itself, so a failed preview never blocks the night.
+            <LoadError
+              title="Couldn't Load The Card"
+              note="The game still starts fine."
+              onRetry={() => loadTemplate(room.template_id!)}
+              className="w-96 place-self-center"
+            />
+          ) : (
+            <div className="board-space">
+              <div className="board-fit">
+                {template ? (
+                  <BingoBoard items={squares} boardSize={template.board_size} styles={(template.styles ?? {}) as CardStyles} />
+                ) : (
+                  <BoardSkeleton />
+                )}
               </div>
-            ) : (
-              <div aria-hidden className="h-[148px] w-full animate-pulse rounded-md bg-muted/40" />
-            )}
-          </section>
-
-          <section className="glass space-y-3 rounded-2xl p-5">
-            <h2 className="font-display text-lg font-bold">Rules</h2>
-            <dl className="grid grid-cols-[88px_1fr] items-center gap-x-3 gap-y-2.5 text-sm">
-              <dt className="text-muted-foreground">Mode</dt>
-              <dd className="font-semibold">{settings?.gameMode === 'traditional' ? 'Traditional' : 'Honor System'}</dd>
-              <dt className="text-muted-foreground">Board</dt>
-              <dd className="font-semibold tabular-nums">
-                {template
-                  ? `${template.board_size}×${template.board_size} · ${template.free_space ? 'Free center' : 'No free space'}`
-                  : '—'}
-              </dd>
-              <dt className="text-muted-foreground">Wins on</dt>
-              <dd className="flex flex-wrap gap-1.5">
-                {patterns.map((p) => (
-                  <span key={p} className={cn(PILL, 'bg-muted text-foreground')}>{formatPattern(p)}</span>
-                ))}
-              </dd>
-            </dl>
-          </section>
-        </div>
+            </div>
+          )}
+          {template && (
+            <div className="flex min-w-0 items-center justify-between gap-6">
+              <p className="flex min-w-0 items-center gap-2.5">
+                <span className="shrink-0">Tonight&apos;s Card</span>
+                <b className="truncate text-[1.75rem] font-semibold text-foreground">{template.name}</b>
+              </p>
+              <span className="shrink-0">
+                {settings?.gameMode === 'traditional' ? 'Host Calls The Squares' : patterns.map(formatPattern).join(', ')}
+              </span>
+            </div>
+          )}
+        </section>
       </div>
     </main>
   );
@@ -299,29 +268,21 @@ function nameList(seats: SeatInfo[]): string {
   return names.length <= 2 ? names.join(' and ') : `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
 }
 
-function Seat({ seat, isHost, droppedOut }: { seat: SeatInfo; isHost: boolean; droppedOut: boolean }) {
+/** One person: their picture, dimmed until they are here, and a crown on the host. */
+function Seat({ seat, isHost }: { seat: SeatInfo; isHost: boolean }) {
   return (
-    <li
-      className={cn(
-        'flex h-[196px] w-[136px] flex-col items-center justify-center gap-2.5 rounded-xl border p-3 text-center transition-colors duration-150',
-        seat.present ? 'border-border bg-card' : 'border-dashed border-border/70',
-      )}
-    >
+    <li className={cn('grid w-24 justify-items-center gap-2.5', !seat.present && 'opacity-45')}>
       <PlayerAvatar
         playerId={seat.playerId}
         displayName={seat.displayName}
         avatarUrl={seat.avatarUrl}
-        size="lg"
-        className={cn('size-20 text-xl', !seat.present && 'opacity-35 grayscale')}
+        className={cn('size-24 text-[2.5rem]', !seat.present && 'grayscale')}
       />
-      <p className={cn('max-w-full truncate font-display text-lg font-bold', !seat.present && 'text-muted-foreground')}>
-        {seat.displayName}
-      </p>
-      {isHost && seat.present ? (
-        <span className={cn(PILL, 'bg-primary/15 text-primary')}>Host</span>
-      ) : (
-        <span className="text-[13px] text-muted-foreground">{seat.present ? 'Here' : droppedOut ? 'Dropped out' : 'Not here yet'}</span>
-      )}
+      <span className="flex max-w-full items-center gap-1.5 text-xl font-semibold text-foreground">
+        <span className="truncate" title={seat.displayName}>{seat.displayName}</span>
+        {isHost && <Crown aria-label="Host" role="img" className="size-5 shrink-0 text-primary" />}
+      </span>
+      {!seat.present && <span className="sr-only">Not here yet</span>}
     </li>
   );
 }

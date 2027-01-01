@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Dev only. Next's badge sits bottom left by default, on top of Start Game, and
+  // it grows when something fails, which is when the game gate needs that button.
+  devIndicators: { position: 'top-left' },
   // `next dev` only. By default it drops a page nobody has opened for a minute
   // and recompiles it on the next visit, which reloads other open windows: in
   // the game gate that lands in the middle of a game.

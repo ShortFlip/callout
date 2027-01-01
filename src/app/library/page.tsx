@@ -27,6 +27,8 @@ function LibraryPageContent() {
   const searchParams = useSearchParams();
   // `?card=<id>` opens a saved card in the card pane (Saved Cards' Edit links here).
   const linkedCardId = searchParams.get('card');
+  // `?new` starts an empty card (New Card in the top bar links here). Undo brings back what it replaced.
+  const startsNew = searchParams.has('new');
 
   const loaded = useLibraryStore((s) => s.loaded && s.ownerId === player?.id);
   const loadFailed = useLibraryStore((s) => s.loadFailed);
@@ -41,6 +43,11 @@ function LibraryPageContent() {
     if (!(await store.load(ownerId))) return;
     store.restoreDraft();
 
+    if (startsNew) {
+      store.newCard();
+      router.replace('/library');
+    }
+
     if (linkedCardId) {
       try {
         const card =
@@ -54,7 +61,7 @@ function LibraryPageContent() {
       // Drop the param so a refresh keeps the edits instead of reloading the card over them.
       router.replace('/library');
     }
-  }, [linkedCardId, router]);
+  }, [linkedCardId, startsNew, router]);
 
   useEffect(() => {
     if (!player || initFor.current === player.id) return;

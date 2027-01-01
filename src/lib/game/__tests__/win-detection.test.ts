@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { checkWin, bestLine, bestLineLabel, freeIndexOf } from '../win-detection';
+import { checkWin, bestLine, bestLineLabel, freeIndexOf, winCells } from '../win-detection';
 import { generateCard } from '../shuffle';
 import type { WinPattern } from '@/types/game';
 
@@ -90,35 +90,44 @@ describe('bestLine', () => {
 describe('bestLineLabel', () => {
   it('spells out how far away a line is', () => {
     expect(bestLineLabel(bestLine(new Set([10, 11, 13, 14]), 5, null)))
-      .toBe('Row 3 — one away');
+      .toBe('Row 3, One Away');
     expect(bestLineLabel(bestLine(new Set([1, 6, 11]), 5, null)))
-      .toBe('Column 2 — two away');
+      .toBe('Column 2, Two Away');
     expect(bestLineLabel(bestLine(new Set([0, 6]), 5, null)))
-      .toBe('Diagonal — three away');
+      .toBe('Diagonal, Three Away');
   });
 
   it('stays quiet until a line is actually close', () => {
-    expect(bestLineLabel(null)).toBe('No line yet');
+    expect(bestLineLabel(null)).toBe('No Line Yet');
     // Nothing but the free space: every line is four away on a 5x5.
-    expect(bestLineLabel(bestLine(new Set(), 5, 12))).toBe('No line yet');
-    expect(bestLineLabel(bestLine(new Set([0]), 5, null))).toBe('No line yet');
+    expect(bestLineLabel(bestLine(new Set(), 5, 12))).toBe('No Line Yet');
+    expect(bestLineLabel(bestLine(new Set([0]), 5, null))).toBe('No Line Yet');
   });
 
   it('uses digits past five', () => {
     // 8x8 board, two marks on row 0: six away, past the word list.
-    expect(bestLineLabel(bestLine(new Set([0, 1]), 8, null))).toBe('Row 1 — 6 away');
+    expect(bestLineLabel(bestLine(new Set([0, 1]), 8, null))).toBe('Row 1, 6 Away');
     // One mark is seven away on an 8x8 — boardSize - 1, so still not news.
-    expect(bestLineLabel(bestLine(new Set([0]), 8, null))).toBe('No line yet');
+    expect(bestLineLabel(bestLine(new Set([0]), 8, null))).toBe('No Line Yet');
   });
 
-  it('announces a win with the completed line', () => {
-    const line = bestLine(new Set([1, 6, 11, 16, 21]), 5, null);
-    expect(bestLineLabel(line, { pattern: 'column' })).toBe('Bingo — column 2');
-    expect(bestLineLabel(line)).toBe('Bingo — column 2');
+  it('names a completed line', () => {
+    expect(bestLineLabel(bestLine(new Set([1, 6, 11, 16, 21]), 5, null))).toBe('Column 2');
+  });
+});
+
+describe('winCells', () => {
+  it('lights the finished line, FREE included', () => {
+    expect([...winCells(new Set([0, 10, 11, 13, 14]), 5, 12, 'row')]).toEqual([10, 11, 12, 13, 14]);
   });
 
-  it('falls back to the broadcast pattern when the marks have not arrived', () => {
-    expect(bestLineLabel(null, { pattern: 'four_corners' })).toBe('Bingo — four corners');
+  it('lights the corners even when a line is also finished', () => {
+    expect([...winCells(new Set([0, 1, 2, 6, 8]), 3, null, 'four_corners')]).toEqual([0, 2, 6, 8]);
+  });
+
+  it('lights every mark for a blackout, or while the line is not known yet', () => {
+    expect([...winCells(new Set([0, 1, 2, 3]), 2, null, 'blackout')]).toEqual([0, 1, 2, 3]);
+    expect([...winCells(new Set([0]), 5, null, 'row')]).toEqual([0]);
   });
 });
 
@@ -143,7 +152,7 @@ describe('off-centre free space', () => {
   it('bestLine counts an off-centre FREE as marked', () => {
     const line = bestLine(new Set([0]), 3, 2);
     expect(line).toMatchObject({ kind: 'row', index: 0, remaining: 1 });
-    expect(bestLineLabel(line)).toBe('Row 1 — one away');
+    expect(bestLineLabel(line)).toBe('Row 1, One Away');
   });
 
   it('works end to end with a generated small card whose FREE is off-centre', () => {

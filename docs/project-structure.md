@@ -28,7 +28,7 @@ callout/
 │   │   ├── library/  realtime/   # realtime: drop-channel (0006), catch-up reads, send queue key
 │   │   ├── auth/discord.ts       # Discord profile from a session (0007)
 │   │   ├── auth/sign-in.ts       # signInWithDiscord, shared by the wall and the profile
-│   │   ├── utils/                # browser-id, last-room, copy-link, night-date, player-color, retry
+│   │   ├── utils/                # browser-id, last-room, copy-link, night-date, initials, retry
 │   │   ├── storage-url.ts        # Only our own Storage URLs get drawn as images
 │   │   ├── keepalive.ts          # Supabase ping for the Worker Cron Trigger (pure, no Next)
 │   │   └── dev-state.ts          # `?state=` harness, DEV-only, stripped from prod

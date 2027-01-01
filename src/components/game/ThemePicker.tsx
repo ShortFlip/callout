@@ -6,7 +6,7 @@ import { THEMES, getSavedTheme, applyTheme, type ThemeId } from '@/lib/theme';
 import { SECTION_LABEL } from '@/lib/label';
 
 export function ThemePicker() {
-  const [current, setCurrent] = useState<ThemeId>('midnight');
+  const [current, setCurrent] = useState<ThemeId>('slate');
 
   useEffect(() => {
     // Read localStorage after mount on purpose: reading it in the useState
@@ -24,7 +24,7 @@ export function ThemePicker() {
   return (
     <div className="space-y-2">
       <p className={SECTION_LABEL}>Theme</p>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2">
         {THEMES.map((theme) => (
           <button
             key={theme.id}
@@ -38,7 +38,7 @@ export function ThemePicker() {
             {/* Color swatch */}
             <div
               className="w-10 h-10 rounded-full border border-black/10"
-              style={{ background: `linear-gradient(135deg, ${theme.bg} 60%, ${theme.accent})` }}
+              style={{ background: `conic-gradient(${theme.mine} 25%, ${theme.theirs} 0 50%, ${theme.bg} 0)` }}
             />
             <span className="text-[13px] text-muted-foreground">{theme.label}</span>
 

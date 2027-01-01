@@ -99,7 +99,7 @@ export function GameOver({ room, currentPlayerId, presentPlayers, hostId, hostOf
               {isStarting ? 'Starting…' : 'Play Again'}
             </Button>
           )}
-          {!isHost && hostOffer && <TakeHost offer={hostOffer} layout="stack" />}
+          {!isHost && hostOffer && <TakeHost offer={hostOffer} />}
           {!isHost && !hostOffer && (
             <p className="text-sm text-muted-foreground">Waiting for the host to start a new game…</p>
           )}

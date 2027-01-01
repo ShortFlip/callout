@@ -62,7 +62,7 @@ To be a friend instead of Ryann, set `localStorage['callout:browser_id']` on
 | Library | `/library` | 54 items across four games (Valorant has an uploaded one-colour logo), two extra tags, heat from past rounds |
 | Lobby | `/room/QUEUE2` | Waiting, Ryann hosts, three friends present |
 | In game | `/room/GAME22` | Round 1 active, everyone has marks, Ryann hosts |
-| Host Swap dialog | `/room/GAME22`, then click **Swap Call of Duty → Rocket League** | Six spare Rocket League items to pick from. Swapping writes to the mock only. |
+| Host Swap dialog | `/room/GAME22`, then the **Swap Games** icon, **Call of Duty To Rocket League** | Six spare Rocket League items to pick from. Swapping writes to the mock only. |
 | Win banner | `/room/CHAMP2` | Real data: Dan won row 3 |
 | Game Over | `/room/ENDED2` | Room status `finished` |
 

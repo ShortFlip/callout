@@ -58,8 +58,8 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
-  --font-display: var(--font-display);
-  --font-heading: var(--font-display);
+  --font-display: var(--font-sans);
+  --font-heading: var(--font-sans);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -77,8 +77,8 @@
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
   --color-success: var(--success);
-  --color-grid-line: var(--grid-line);
-  /* Winner gold. Phase 2 only defines it; Phase 3 spends it on the win moment. */
+  --color-theirs: var(--theirs);
+  --color-ink: var(--ink);
   --color-gold: var(--gold);
   /* Radius ladder, capped at 10px (2026-10-04 design audit, rule 36: 6-10px;
      18px reads as too round). Panels (2xl) 10, cards (xl, lg) 8, controls 6, chips 4.
@@ -94,180 +94,97 @@
   --radius-4xl: 10px;
 }
 
+/* ── Themes ────────────────────────────────────────────────────────────────
+   Four palettes, each only seven colours (round 8 of the 2027 look pass):
+   the room, the card, text, quiet text, mine, theirs, and the ink that sits on
+   a filled square. `mine` is every square, button and word that is about you;
+   `theirs` is everyone else. Everything below is derived from those seven, so
+   a theme can never disagree with itself. Slate is the default. */
+:root {
+  --room: #1d2127;
+  --card: #2b3038;
+  --foreground: #ffffff;
+  --muted-foreground: #a9b0ba;
+  --primary: #f2b27a;
+  --theirs: #8fc1d9;
+  --ink: #1a1613;
+  --destructive: #f0938a;
+}
+
+:root[data-theme="charcoal"] {
+  --room: #231f1d;
+  --card: #342f2c;
+  --muted-foreground: #bbb0a8;
+  --primary: #e39d80;
+  --theirs: #a8c49e;
+  --ink: #1f1512;
+}
+
+:root[data-theme="cool-light"] {
+  --room: #e8eaed;
+  --card: #ffffff;
+  --foreground: #1f2328;
+  --muted-foreground: #565e68;
+  --primary: #a94a2c;
+  --theirs: #2b716a;
+  --ink: #ffffff;
+  --destructive: #b3261e;
+}
+
+:root[data-theme="warm-light"] {
+  --room: #f0edea;
+  --card: #ffffff;
+  --foreground: #2a2327;
+  --muted-foreground: #655b61;
+  --primary: #86476a;
+  --theirs: #4c6a46;
+  --ink: #ffffff;
+  --destructive: #b3261e;
+}
+
+/* The names shadcn/ui and the older pages use, all built from the seven. */
 :root {
   --radius: 0.5rem;
-}
-
-/* Dark mode — default. Applied via class="dark" on <html> */
-.dark {
-  /* Lifted from near-black to a readable dark slate-indigo */
-  --background: oklch(0.18 0.016 275);
-  --foreground: oklch(0.97 0.005 247);
-  /* Cards/panels sit noticeably above the background */
-  --card: oklch(0.24 0.018 275);
-  --card-foreground: oklch(0.97 0.005 247);
-  --popover: oklch(0.24 0.018 275);
-  --popover-foreground: oklch(0.97 0.005 247);
-  /* Electric violet — CTAs, active states, focus rings */
-  --primary: oklch(0.62 0.26 278);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.30 0.014 275);
-  --secondary-foreground: oklch(0.97 0.005 247);
-  --muted: oklch(0.28 0.014 275);
-  /* Brighter muted text — easier to read on the lighter background */
-  --muted-foreground: oklch(0.72 0.025 240);
-  /* Warm amber — marked squares, highlights */
-  --accent: oklch(0.77 0.175 70);
-  --accent-foreground: oklch(0.12 0 0);
-  /* Rose — errors, destructive actions */
-  --destructive: oklch(0.68 0.22 13);
-  /* Borders and inputs are visible but not harsh */
-  --border: oklch(0.34 0.016 271);
-  --input: oklch(0.34 0.016 271);
-  --ring: oklch(0.62 0.26 278);
-  /* Emerald — bingo confirmation, win states */
-  --success: oklch(0.70 0.175 162);
-  /* Grid line default — clear separator between squares */
-  --grid-line: oklch(0.34 0.016 271);
-  /* Winner gold — bright enough to read as metal on the dark ground. */
-  --gold: oklch(0.82 0.16 88);
-  --radius: 0.5rem;
-}
-
-/* ── Obsidian — original near-black ───────────────────────────────────── */
-.dark[data-theme="obsidian"] {
-  --background: oklch(0.085 0.01 275);
-  --card:       oklch(0.135 0.015 275);
-  --popover:    oklch(0.135 0.015 275);
-  --secondary:  oklch(0.18 0.012 275);
-  --muted:      oklch(0.18 0.012 275);
-  --border:     oklch(0.205 0.014 271);
-  --input:      oklch(0.205 0.014 271);
-  --grid-line:  oklch(0.205 0.014 271);
-  --gold:       oklch(0.84 0.16 88);
-}
-
-/* ── Forest — dark emerald ─────────────────────────────────────────────── */
-.dark[data-theme="forest"] {
-  --background: oklch(0.15 0.03 152);
-  --card:       oklch(0.21 0.035 152);
-  --popover:    oklch(0.21 0.035 152);
-  --primary:    oklch(0.65 0.22 152);
-  --secondary:  oklch(0.26 0.025 152);
-  --muted:      oklch(0.26 0.025 152);
-  --muted-foreground: oklch(0.72 0.04 152);
-  --accent:     oklch(0.77 0.175 70);
-  --border:     oklch(0.32 0.03 152);
-  --input:      oklch(0.32 0.03 152);
-  --ring:       oklch(0.65 0.22 152);
-  --grid-line:  oklch(0.32 0.03 152);
-  /* Nudged warmer so it separates from the emerald primary. */
-  --gold:       oklch(0.83 0.15 92);
-}
-
-/* ── Ocean — dark teal ─────────────────────────────────────────────────── */
-.dark[data-theme="ocean"] {
-  --background: oklch(0.15 0.03 220);
-  --card:       oklch(0.21 0.035 220);
-  --popover:    oklch(0.21 0.035 220);
-  --primary:    oklch(0.65 0.18 210);
-  --secondary:  oklch(0.26 0.025 220);
-  --muted:      oklch(0.26 0.025 220);
-  --muted-foreground: oklch(0.72 0.04 220);
-  --accent:     oklch(0.77 0.175 70);
-  --border:     oklch(0.32 0.03 220);
-  --input:      oklch(0.32 0.03 220);
-  --ring:       oklch(0.65 0.18 210);
-  --grid-line:  oklch(0.32 0.03 220);
-  --gold:       oklch(0.84 0.15 90);
-}
-
-/* ── Crimson — dark red ────────────────────────────────────────────────── */
-.dark[data-theme="crimson"] {
-  --background: oklch(0.15 0.03 18);
-  --card:       oklch(0.21 0.035 18);
-  --popover:    oklch(0.21 0.035 18);
-  /* Rose primary, matching the picker swatch (#f43f5e). Without this the
-     theme inherited Midnight's violet and read as red ground, violet accent. */
-  --primary:    oklch(0.65 0.22 15);
-  --secondary:  oklch(0.26 0.025 18);
-  --muted:      oklch(0.26 0.025 18);
-  --muted-foreground: oklch(0.72 0.04 18);
-  --accent:     oklch(0.77 0.175 70);
-  --border:     oklch(0.32 0.03 18);
-  --input:      oklch(0.32 0.03 18);
-  --ring:       oklch(0.65 0.22 15);
-  --grid-line:  oklch(0.32 0.03 18);
-  /* Pushed yellower so it does not read as the crimson ground. */
-  --gold:       oklch(0.85 0.15 95);
-}
-
-/* ── Latte — warm light ────────────────────────────────────────────────── */
-[data-theme="latte"] {
-  --background: oklch(0.96 0.012 80);
-  --foreground: oklch(0.18 0.01 60);
-  --card:       oklch(0.99 0.006 80);
-  --card-foreground: oklch(0.18 0.01 60);
-  --popover:    oklch(0.99 0.006 80);
-  --popover-foreground: oklch(0.18 0.01 60);
-  --primary:    oklch(0.52 0.26 278);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary:  oklch(0.90 0.018 80);
-  --secondary-foreground: oklch(0.18 0.01 60);
-  --muted:      oklch(0.90 0.018 80);
-  --muted-foreground: oklch(0.50 0.02 60);
-  --accent:     oklch(0.77 0.175 70);
-  --accent-foreground: oklch(0.14 0 0);
-  --destructive: oklch(0.64 0.22 13);
-  --border:     oklch(0.82 0.02 80);
-  --input:      oklch(0.82 0.02 80);
-  --ring:       oklch(0.52 0.26 278);
-  --success:    oklch(0.65 0.175 162);
-  --grid-line:  oklch(0.82 0.02 80);
-  /* Latte is a light theme: gold has to go dark to survive on cream. */
-  --gold:       oklch(0.60 0.14 82);
+  --background: var(--room);
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary-foreground: var(--ink);
+  --secondary: color-mix(in srgb, var(--card), var(--foreground) 8%);
+  --secondary-foreground: var(--foreground);
+  --muted: color-mix(in srgb, var(--card), var(--foreground) 6%);
+  --accent: var(--primary);
+  --accent-foreground: var(--ink);
+  --gold: var(--primary);
+  --success: var(--theirs);
+  --border: color-mix(in srgb, var(--card), var(--foreground) 12%);
+  --input: color-mix(in srgb, var(--card), var(--foreground) 22%);
+  --ring: var(--foreground);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
-  /* One icon stroke app-wide (design rule 58, 2026-10-04 audit): 46 icons
-     were at 1.75, 9 at 2 and every lucide icon without a prop at the default 2.
-     CSS beats the strokeWidth attribute, so this holds whatever a caller sets. */
+  /* One icon stroke app-wide (design rule 58). CSS beats the strokeWidth
+     attribute, so this holds whatever a caller sets. 2 since the 2027 look:
+     icons now stand where words did, and 1.75 read thin beside Jost. */
   svg.lucide {
-    stroke-width: 1.75;
-  }
-  body {
-    @apply bg-background text-foreground;
-    /* Violet vignette bleeding down from the top — gives the charcoal ground
-       depth without touching text contrast (it sits in the background paint,
-       not an overlay). 22%, up from 14% after the 2026-10-04 audit: at 14% the
-       ground read as near-black, which his rule 14 rules out; the ellipse also
-       grew (was 120% 70% at -20%, fading by 60%) so the lift reaches mid-page. */
-    background-image: radial-gradient(
-      140% 95% at 50% -15%,
-      color-mix(in oklab, var(--primary) 22%, transparent) 0%,
-      transparent 75%
-    );
-    background-attachment: fixed;
+    stroke-width: 2;
   }
   html {
     @apply font-sans;
+    background-color: var(--background);
   }
-
-  /* Full-viewport film-grain overlay. Attached to body::before so no page
-     needs markup changes; pointer-events:none keeps it fully click-through. */
-  body::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    /* Sits above all content so the grain is uniform across cards and the
-       ground alike; at 3.5% it is texture, not a scrim. */
-    z-index: 9999;
-    pointer-events: none;
-    opacity: 0.035;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  body {
+    @apply bg-background text-foreground;
+  }
+  /* The rebuilt screens are sized in rem and grow with the window, so a
+     1920x1080 monitor gets bigger squares rather than wider margins. 1280x800
+     is 16px; 14px is the floor a half-width window stops at. Pages without
+     .fit-screen keep the browser's 16px. */
+  html:has(.fit-screen) {
+    font-size: clamp(14px, min(1.25vw, 2vh), 28px);
   }
 }
 
@@ -281,24 +198,8 @@
 }
 
 .sq-marked {
-  /* The 150ms dab only. The three 2s glow breaths that followed were cut
-     after the 2026-10-04 audit: with several marks in a row the board kept
-     pulsing, a second loud moment beside the bingo banner, which is meant to
-     be the only one. The static resting glow on the square is unchanged. */
+  /* 150ms and done: the bingo banner is the only loud moment. */
   animation: sq-dab 150ms ease-out;
-}
-
-/* Free space gets its own identity: a static violet bloom, never pulsing —
-   it is always "on", so animating it would compete with real marks. */
-.sq-free {
-  background-image: radial-gradient(
-    circle at 50% 45%,
-    color-mix(in oklab, var(--primary) 35%, transparent) 0%,
-    transparent 70%
-  );
-  box-shadow:
-    inset 0 0 0 1px color-mix(in oklab, var(--primary) 55%, transparent),
-    0 0 18px color-mix(in oklab, var(--primary) 22%, transparent);
 }
 
 /* "Now calling" reveal — the card turns over to show the new item. */
@@ -314,121 +215,196 @@
   backface-visibility: hidden;
 }
 
-/* ── Glass ─────────────────────────────────────────────────────────────────
-   The panel material for the game screen: a lit top edge, a barely-there
-   gradient down the face, and a soft drop that separates it from the ground.
-   The blur is the ONE blur in the app — it is the material, not decoration. */
+/* ── Panels on the pages not rebuilt yet (Library, History, Leaderboard) ───
+   A flat, half-strength card tone, so the cards inside still stand out. Goes
+   when those pages move to the new layout. */
 .glass {
-  background: linear-gradient(
-    168deg,
-    rgba(255, 255, 255, 0.055) 0%,
-    rgba(255, 255, 255, 0.018) 42%,
-    rgba(255, 255, 255, 0.008) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.10),
-    0 18px 40px -24px rgba(0, 0, 0, 0.9);
-  backdrop-filter: blur(14px);
+  background: color-mix(in srgb, var(--room), var(--card) 45%);
 }
 
-/* Header variant: same material, but only the bottom edge is drawn so the bar
-   reads as an edge of the window rather than a floating card. */
-.glass-header {
-  background: linear-gradient(
-    168deg,
-    rgba(255, 255, 255, 0.055) 0%,
-    rgba(255, 255, 255, 0.018) 42%,
-    rgba(255, 255, 255, 0.008) 100%
-  );
-  border-bottom: 1px solid rgba(255, 255, 255, 0.085);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
-  backdrop-filter: blur(14px);
+/* ── Board ─────────────────────────────────────────────────────────────────
+   One solid square card split by thin gaps. A mark fills its square. --hue is
+   whose card it is: mine unless .is-theirs says otherwise. */
+.board {
+  --hue: var(--primary);
+  display: grid;
+  gap: 2px;
+  overflow: hidden;
+  border-radius: 0.625rem;
 }
 
-/* Light themes need the opposite treatment — white over white is invisible. */
-:root:not(.dark) .glass,
-:root:not(.dark) .glass-header {
-  background: linear-gradient(
-    168deg,
-    rgba(255, 255, 255, 0.85) 0%,
-    rgba(255, 255, 255, 0.55) 100%
-  );
-  border-color: rgba(0, 0, 0, 0.08);
+.is-theirs {
+  --hue: var(--theirs);
 }
 
-/* The landing History/Leaderboard tiles sit right under the flat Host/Join
-   cards. On cream the glass drop shadow reads as a soft grey smudge the cards
-   don't have, so Latte drops it for these tiles only. Glass elsewhere keeps it. */
-:root:not(.dark) .glass-tile {
-  box-shadow: none;
+/* A game's symbol, in one colour for every game: shape tells them apart, and
+   the same colour in the games list is what makes that list a legend. */
+.symbol {
+  color: var(--symbol, var(--hue, var(--primary)));
 }
 
-/* ── Hot lane ──────────────────────────────────────────────────────────────
-   The unmarked squares of the line you are closest to. A flat 7% amber wash:
-   readable from across the room, never loud enough to compete with the ring
-   and glow of an actual mark. */
-.lane {
-  background-color: color-mix(in oklab, var(--accent) 7%, transparent);
+.square.is-lit .symbol {
+  color: inherit;
 }
 
-/* ── Miniature tiles ───────────────────────────────────────────────────────
-   The rail's 20px-per-tile boards. No text, no animation: the whole point is
-   that shape and color carry the state at a glance. */
-.mt {
-  background-color: rgba(255, 255, 255, 0.05);
+.square {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: 0 5%;
+  overflow: hidden;
+  background: var(--card);
+  color: var(--foreground);
+  text-align: center;
+  line-height: 1.15;
+  text-wrap: balance;
+  transition: background-color 150ms, color 150ms;
 }
 
-.mt-on {
-  background-color: var(--accent);
-  box-shadow: 0 0 5px color-mix(in oklab, var(--accent) 70%, transparent);
+button.square {
+  cursor: pointer;
 }
 
-.mt-free {
-  background-color: var(--primary);
-  box-shadow: 0 0 6px color-mix(in oklab, var(--primary) 80%, transparent);
+button.square:hover {
+  background: color-mix(in srgb, var(--card), var(--foreground) 8%);
 }
 
-/* Every tile of the best line gets the outline — marked or not — so the line
-   reads as one shape rather than as separate lit tiles. */
-.mt-line {
-  outline: 1px solid color-mix(in oklab, var(--success) 85%, transparent);
-  outline-offset: 0;
+button.square:active {
+  opacity: 0.8;
 }
 
-/* Violet glass slab behind the current call. */
-.call-glass {
-  background: linear-gradient(
-    160deg,
-    color-mix(in oklab, var(--primary) 18%, transparent) 0%,
-    color-mix(in oklab, var(--card) 85%, transparent) 70%
-  );
-  border: 1px solid color-mix(in oklab, var(--primary) 55%, transparent);
-  box-shadow:
-    0 0 24px color-mix(in oklab, var(--primary) 22%, transparent),
-    inset 0 1px 0 color-mix(in oklab, white 12%, transparent);
+button.square:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
+
+.square.is-called {
+  box-shadow: inset 0 0 0 3px var(--hue);
+}
+
+.square.is-lit,
+button.square.is-lit:hover {
+  background: var(--hue);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.square.is-free {
+  background: var(--free, var(--hue));
+}
+
+/* A won card: the winning line keeps its full colour, the other marks step
+   back, and the rest goes quiet. */
+.board.is-won .square {
+  color: var(--muted-foreground);
+}
+
+.board.is-won .square.is-lit {
+  background: color-mix(in srgb, var(--hue) 28%, var(--card));
+  color: var(--foreground);
+}
+
+.board.is-won .square.is-line {
+  background: var(--hue);
+  color: var(--ink);
+}
+
+/* ── Icon buttons ──────────────────────────────────────────────────────────
+   One size, a soft square on hover, and the aria-label as the tooltip, so the
+   name on screen and the name a screen reader says are the same string. */
+.icon-btn {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.5rem;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition: color 150ms, background-color 150ms;
+}
+
+.icon-btn svg {
+  width: 1.375rem;
+  height: 1.375rem;
+}
+
+.icon-btn:hover,
+.icon-btn[aria-expanded="true"] {
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.icon-btn:active {
+  opacity: 0.8;
+}
+
+.icon-btn:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.icon-btn:disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.icon-btn.is-on {
+  color: var(--primary);
+}
+
+.icon-btn::after {
+  content: attr(aria-label);
+  position: absolute;
+  z-index: 50;
+  top: calc(100% + 0.25rem);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.25rem 0.625rem;
+  border-radius: 0.375rem;
+  background: var(--foreground);
+  color: var(--room);
+  font-size: max(13px, 0.9375rem);
+  line-height: 1.25;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms;
+}
+
+.icon-btn:is(:hover, :focus-visible)::after {
+  opacity: 1;
+}
+
+/* An open menu already sits where the name would be. */
+.icon-btn[aria-expanded="true"]::after {
+  opacity: 0;
+}
+
+.tip-up .icon-btn::after {
+  top: auto;
+  bottom: calc(100% + 0.25rem);
+}
+
+/* At the right edge of the window a centred name would run off it. */
+.icon-btn.tip-left::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+/* Your picture is the last thing in the top bar. It is pinned once for the
+   whole app, so on the rebuilt screens it takes the bar's measurements. */
+body:has(.fit-screen) .profile-button {
+  top: 2rem;
+  right: 2.5rem;
 }
 
 /* ── Win banner ────────────────────────────────────────────────────────────
-   The one loud moment. Gold edge, gold bloom, and a gradient that runs from
-   the win colour into the winner colour — allowed to be over the top for two
-   seconds because nothing else in the app is. */
-.win-banner {
-  background: linear-gradient(
-    110deg,
-    color-mix(in oklab, var(--success) 22%, transparent) 0%,
-    color-mix(in oklab, var(--gold) 16%, transparent) 55%,
-    rgba(255, 255, 255, 0.02) 100%
-  );
-  border: 1px solid color-mix(in oklab, var(--gold) 55%, transparent);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 0 60px -10px color-mix(in oklab, var(--gold) 40%, transparent);
-  backdrop-filter: blur(14px);
-}
-
-/* Enters from above the header line rather than fading in place — the banner
-   should read as arriving, not as something that was always there. */
+   The one loud moment: a solid band, edge to edge, in the winner's colour. */
 @keyframes win-banner-in {
   from { transform: translateY(-12px); opacity: 0; }
   to   { transform: translateY(0);     opacity: 1; }
@@ -438,58 +414,27 @@
   animation: win-banner-in 300ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
 }
 
-/* A winner's miniature traces the completed line in gold instead of the
-   emerald "close" outline — the colour is the whole difference. */
-.mt-line-win {
-  outline: 1px solid color-mix(in oklab, var(--gold) 85%, transparent);
-  outline-offset: 0;
+/* ── Board fit ─────────────────────────────────────────────────────────────
+   The space a board sits in is a size container, so the board is the largest
+   square that fits what the layout left it, whatever the window does. */
+@layer components { /* layered, so a utility can align the board to one side */
+  .board-space {
+    container-type: size;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    min-height: 0;
+  }
 }
 
-/* ── Room code glow ────────────────────────────────────────────────────────
-   The neon halo on the room code (lobby, game header, loading header). On a
-   dark ground a wide 18px bloom reads as neon; on Latte's cream the same
-   bloom sits behind dark text and reads as a smudge — blurred, not lit. Light
-   themes get a tight, faint halo instead, so the code stays crisp and the
-   violet is a hint rather than a haze. */
-.code-glow {
-  text-shadow: 0 0 18px var(--primary);
-}
-
-:root:not(.dark) .code-glow {
-  text-shadow: 0 0 4px color-mix(in oklab, var(--primary) 30%, transparent);
-}
-
-/* ── Hero fit ──────────────────────────────────────────────────────────────
-   The game screen's hero column is a size container, so the grid inside it
-   can be sized from cqw/cqh — the space the layout actually left it — rather
-   than from a fixed 608px that clipped on a 1280×800 display. The formula is
-   heroGridSize() in src/lib/hero-fit.ts. */
-.hero-fit {
-  container-type: size;
+.board-fit {
+  width: min(100cqw, 100cqh);
 }
 
 /* ── Loading skeleton ──────────────────────────────────────────────────────
-   The board's outline while the card is restored: glass tiles, not gray
-   blocks. Built from the foreground colour rather than white so Latte gets
-   dark-on-cream tiles instead of invisible white-on-cream ones; the lit
-   corner carries a little of the theme's accent so the tiles belong to the
-   ground rather than reading as neutral gray. The breath runs as a diagonal
-   wave (each tile's delay is set inline from its row and column), which reads
-   as "loading" without anything spinning. */
+   The board's own squares, empty, breathing in a diagonal wave (each square's
+   delay is set inline), so the real board appears exactly where they were. */
 .sk-square {
-  background: linear-gradient(
-    168deg,
-    color-mix(in oklab, var(--primary) 12%, transparent) 0%,
-    color-mix(in oklab, var(--foreground) 2.5%, transparent) 100%
-  );
-  border: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--foreground) 7%, transparent);
-  animation: sk-breathe 1.8s ease-in-out infinite both;
-}
-
-/* Placeholder bars for the name row, same material as the tiles. */
-.sk-bar {
-  background: color-mix(in oklab, var(--foreground) 7%, transparent);
   animation: sk-breathe 1.8s ease-in-out infinite both;
 }
 
@@ -519,7 +464,6 @@
   .call-flip,
   .win-banner-enter,
   .sk-square,
-  .sk-bar,
   .item-flash {
     animation: none;
   }

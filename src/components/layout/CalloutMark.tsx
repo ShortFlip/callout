@@ -1,30 +1,17 @@
 import { cn } from '@/lib/utils';
 
-interface CalloutMarkProps {
-  /** Rendered edge in px. The mark is square. */
-  size: number;
-  className?: string;
-}
-
 /**
- * The Callout logo: the bare gradient mark with no plate, so it sits on glass
- * and on the page ground alike. One component, so the landing hero, the game
- * header and its skeleton can never drift apart.
+ * The Callout logo in the theme's own two colours. The SVG is used as a mask
+ * over a gradient, so a theme swap recolours it with everything else. Size it
+ * with a class (size-10).
  */
-export function CalloutMark({ size, className }: CalloutMarkProps) {
+export function CalloutMark({ className }: { className?: string }) {
+  const mask = 'url(/callout-mark.svg) center / contain no-repeat';
   return (
-    // A plain img: a static SVG from /public gains nothing from next/image's
-    // optimizer, and the Workers deploy has no image loader configured.
-    // Decorative: every place it appears has the word "Callout" beside it.
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src="/callout-mark.svg"
-      alt=""
+    <span
       aria-hidden
-      width={size}
-      height={size}
-      className={cn('shrink-0 select-none', className)}
-      draggable={false}
+      className={cn('block shrink-0', className)}
+      style={{ background: 'linear-gradient(135deg, var(--primary), var(--theirs))', mask, WebkitMask: mask }}
     />
   );
 }

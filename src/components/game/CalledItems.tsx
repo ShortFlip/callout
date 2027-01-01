@@ -36,21 +36,16 @@ export function CalledItems() {
   }
 
   return (
-    <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+    <div className="flex flex-wrap gap-1.5">
       {calledItems.map(({ idx, item }, i) => (
         <span
           key={`${idx}-${i}`}
           className={cn(
-            'inline-flex items-center px-2.5 py-1 rounded-full text-[13px] font-medium transition-[background-color,color,border-color,box-shadow,opacity] duration-150',
-            i === 0
-              // Most recent: amber ring so the newest call reads instantly
-              ? 'bg-primary text-primary-foreground ring-2 ring-accent shadow-[0_0_12px_color-mix(in_oklab,var(--accent)_40%,transparent)]'
-              : onMyCard.has(idx)
-              ? 'bg-accent/20 text-foreground border border-accent/40'      // on my card
-              : 'bg-muted text-muted-foreground',                            // not on my card
-            // Older calls recede slightly so the list reads newest-first
-            i > 0 && 'opacity-80',
-            i > 4 && 'opacity-60',
+            'rounded-md px-2.5 py-1 text-[max(13px,0.9375rem)]',
+            // The newest call is solid; older ones only say whether I have them.
+            i === 0 ? 'bg-primary font-semibold text-ink'
+              : onMyCard.has(idx) ? 'bg-card text-foreground'
+              : 'bg-card/50 text-muted-foreground',
           )}
         >
           {item.text}

@@ -482,13 +482,6 @@ function CardSnapshot({ entry, night }: { entry: RoundPlayer; night: Night }) {
             boardSize={night.boardSize}
             styles={night.styles}
             markedIndices={markedIndices}
-            calledIndices={markedIndices}
-            squareClassName={cn(
-              'rounded-[6px]',
-              night.boardSize >= 6
-                ? 'text-[11px]'
-                : 'text-[clamp(11px,13cqw,12px)]',
-            )}
           />
         </div>
       </div>

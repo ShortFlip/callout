@@ -1,10 +1,12 @@
 'use client';
 
-import { CalloutMark } from '@/components/layout/CalloutMark';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link as LinkIcon, Volume2, VolumeX } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Link as LinkIcon, LoaderCircle, Volume2, VolumeX } from 'lucide-react';
 import { BingoBoard } from '@/components/board/BingoBoard';
 import { BoardLegend } from '@/components/board/BoardLegend';
+import { BrandLink, TopBar } from '@/components/layout/TopBar';
+import { IconButton } from '@/components/ui/icon-button';
+import { PlayerAvatar } from '@/components/ui/PlayerAvatar';
 import { WinBanner } from './WinBanner';
 import { HostControls, type HostAction } from './HostControls';
 import { TakeHost, type HostOffer } from './TakeHost';
@@ -15,24 +17,18 @@ import { GameSkeleton } from './GameSkeleton';
 import { useGameStore, type OtherPlayer } from '@/stores/gameStore';
 import { useGameState } from '@/hooks/useGameState';
 import { usePlayer } from '@/hooks/usePlayer';
-import { useLegendNamesFit } from '@/hooks/useLegendNamesFit';
 import { useDevState } from '@/lib/dev-state';
 import { cardLegend, squareGame } from '@/lib/library/legend';
 import { gamesOnCards, type SwapPlan, type SwapReplacements } from '@/lib/game/swap-games';
-import { bestLine, bestLineLabel, freeIndexOf } from '@/lib/game/win-detection';
+import { bestLine, bestLineLabel, freeIndexOf, winCells } from '@/lib/game/win-detection';
+import { GAME_COLUMNS, GAME_FRAME } from '@/lib/game/frame';
+import { BTN_MAIN } from '@/lib/main-button';
 import { copyLink } from '@/lib/utils/copy-link';
-import { playerColor, getInitials } from '@/lib/utils/player-color';
 import { playMark, playRoundStart, playBingo, isMuted, toggleMute } from '@/lib/sound';
-import { fireWinConfetti, fireSecondPlaceConfetti } from '@/lib/win-confetti';
 import { cn } from '@/lib/utils';
 import { placeLabel } from '@/lib/game/place-label';
-import { PILL, PILL_TYPE } from '@/lib/pill';
-import {
-  HEADER_H, NAME_ROW_H, PANEL_GAP, PANEL_PAD_X, PANEL_PAD_Y, heroGridSize,
-} from '@/lib/hero-fit';
 import type { Room } from '@/types/game';
 import type { PresencePlayer } from '@/hooks/useRealtimeRoom';
-
 
 /** Fallback line names, for when the winner's marks have not reached us. */
 const PATTERN_NAMES: Record<string, string> = {
@@ -100,7 +96,6 @@ export function GameView({
   const isHost = currentPlayerId === hostId;
   const isTraditional = gameMode === 'traditional';
   const winners = dev?.winners ?? storeWinners;
-  const hasWinners = winners.length > 0;
   const iAmWinner = winners.some((w) => w.playerId === currentPlayerId);
 
   // Dev overrides stand in for the store so the states that are hard to stage
@@ -140,15 +135,9 @@ export function GameView({
       announcedRef.current = winners.length;
       return;
     }
-    const isFirst = announcedRef.current === 0;
     announcedRef.current = winners.length;
-
+    // The confetti is the banner's own (WinConfetti), keyed on the same count.
     playBingo();
-    // Both bursts pass `disableForReducedMotion`, so the "no confetti" branch
-    // lives in one place rather than being re-decided here. The banner's own
-    // slide is switched off by the reduced-motion block in globals.css.
-    if (isFirst) fireWinConfetti();
-    else fireSecondPlaceConfetti();
   }, [winners.length]);
 
   // Auto-claim the moment a winning pattern is detected — no button needed
@@ -169,21 +158,12 @@ export function GameView({
   // marks would paint the called wash on squares the board shows unmarked.
   const markedSet = useMemo(() => new Set(marks), [marks]);
 
-  // My best line drives both the header note and the hot lane on the board.
   const myLine = useMemo(
     // FREE's index is read off my card, not assumed central — small boards roam it.
     () => bestLine(new Set(marks), size, free ? freeIndexOf(card) : null),
     [marks, size, free, card],
   );
-  const myLineLabel = bestLineLabel(myLine);
-  const myOneAway = myLine !== null && myLine.remaining === 1;
-
-  // Only the cells still to go get the wash — the marked ones already glow.
-  const laneIndices = useMemo(() => {
-    if (!myLine || myLine.remaining === 0 || myLineLabel === 'No line yet') return undefined;
-    const markSet = new Set(marks);
-    return new Set(myLine.cells.filter((c) => !markSet.has(c)));
-  }, [myLine, myLineLabel, marks]);
+  const myOneAway = myLine?.remaining === 1;
 
   /**
    * Everyone else, most marks first, with anyone we have not read yet at the
@@ -248,14 +228,8 @@ export function GameView({
     return PATTERN_NAMES[first.pattern] ?? 'Bingo';
   }, [winners, currentPlayerId, marks, card, rail, size, free]);
 
-  // While the banner is up everything else gives ground: the grid, the panel,
-  // the rail gap and the miniatures. The grid is also held inside whatever
-  // space the window leaves it (see hero-fit.ts), so a short or half-width
-  // window still shows every row.
-  const gridW = heroGridSize(hasWinners);
-
   // The legend names only the games on my board. A legacy card has no legend,
-  // so this is empty and the name row stays exactly as it always was.
+  // so this is empty.
   const legendGames = useMemo(() => cardLegend(styles.legend, card), [styles.legend, card]);
 
   // Games across EVERY card in the round, not just mine: the host's own board
@@ -269,11 +243,6 @@ export function GameView({
       return game ? [{ gameTagId, name: game.name, game }] : [];
     });
   }, [card, others, styles.legend]);
-  // A callback ref, not useRef: the row does not exist while the skeleton
-  // shows, and the fit check has to start when it mounts.
-  const [nameRow, setNameRow] = useState<HTMLDivElement | null>(null);
-  const showLegendNames = useLegendNamesFit(nameRow, legendGames.length > 0);
-
   function handleMark(gridIndex: number) {
     if (!canMark(gridIndex)) return; // blocks free space; in traditional mode, uncalled squares too
     useGameStore.getState().toggleMark(gridIndex);
@@ -290,296 +259,213 @@ export function GameView({
   }
 
   const displayName = player?.display_name ?? 'You';
+  const freeIndexIn = (squares: typeof card) => (free ? freeIndexOf(squares) : null);
+
+  // Three layouts, one tree: my board stays the same element throughout, so a
+  // win resizes it instead of dealing it again.
+  const first = winners[0];
+  const friendWon = first !== undefined && first.playerId !== currentPlayerId;
+  const layout = !first ? 'live' : friendWon ? 'friendWon' : 'iWon';
+  // The winner's card goes beside mine once it is here to draw; until then
+  // they stay in the list with everyone else.
+  const winnerSeat = friendWon ? rail.find((o) => o.playerId === first.playerId && o.synced && o.card.length > 0) : undefined;
+  const seats = rail.filter((o) => o !== winnerSeat);
+  const myWin = winnerById.get(currentPlayerId)?.winner;
+
+  const friends = seats.length === 0 ? (
+    // The winner's card already says someone is here.
+    winnerSeat ? null : <p>Nobody else is here yet. Share the link.</p>
+  ) : (
+    // --seat is the widest board at which every friend still fits the column.
+    <div className="h-full min-h-0 [container-type:size]">
+      <ul
+        aria-label="Everyone Else"
+        className={cn('flex h-full flex-col overflow-y-auto', friendWon ? 'gap-4' : 'justify-evenly gap-3')}
+        style={{
+          '--seat': friendWon
+            ? `clamp(3.5rem, calc((100cqh - ${seats.length * 5}rem) / ${seats.length}), 8.5rem)`
+            : `clamp(3.5rem, calc((100cqh - ${(seats.length - 1) * 0.75}rem) / ${seats.length}), 9.25rem)`,
+        } as CSSProperties}
+      >
+        {seats.map((other) => (
+          <RailCard
+            key={other.playerId}
+            other={other}
+            boardSize={size}
+            freeSpace={free}
+            isHost={other.playerId === hostId}
+            place={winnerById.get(other.playerId)?.position ?? null}
+            winPattern={winnerById.get(other.playerId)?.winner.pattern}
+            stacked={friendWon}
+          />
+        ))}
+      </ul>
+    </div>
+  );
+
+  const calling = isTraditional && (
+    <>
+      {isHost && gameId && <CallerPanel gameId={gameId} confirmHost={confirmHost} onCallNext={onCallNext} />}
+      <section className="grid gap-2">
+        <h2 className="font-semibold text-foreground">Called Items</h2>
+        <CalledItems />
+      </section>
+    </>
+  );
+
+  const roundStatus = (
+    <span role="status" className={cn('whitespace-nowrap', isReconnecting && 'font-semibold text-primary')}>
+      Round {roundNumber}, {isReconnecting ? 'Reconnecting' : 'Live'}
+    </span>
+  );
+
+  const myStatus = (
+    <div className="flex h-9 min-w-0 items-center gap-4">
+      <span className="flex min-w-0 items-center gap-2.5">
+        <PlayerAvatar
+          playerId={currentPlayerId}
+          displayName={displayName}
+          avatarUrl={player?.avatar_url}
+          size="sm"
+        />
+        <b data-hero-name className="truncate text-[1.75rem] leading-tight font-semibold text-foreground">{displayName}</b>
+      </span>
+      <span className="shrink-0 tabular-nums">{marks.length}/{totalSquares}</span>
+      <span className={cn('truncate', (myOneAway || myPlacing) && 'font-semibold text-primary')}>
+        {bestLineLabel(myLine)}{myPlacing ? `, ${placeLabel(myPlacing)} Place` : ''}
+      </span>
+    </div>
+  );
 
   return (
-    <div className="h-screen overflow-hidden flex flex-col">
-
-      {/* ── Header ─────────────────────────────────────────────────────────
-          Everything you might need to say out loud on the call — the code,
-          the link, the round — and nothing you have to click to keep playing.
-          The right padding clears the app-wide floating profile avatar. */}
-      <header
-        className="glass-header shrink-0 flex items-center justify-between px-5 pr-[68px] relative z-20"
-        style={{ height: HEADER_H }}
+    <main className={cn('fit-screen', first ? GAME_FRAME.won : GAME_FRAME.live)}>
+      <TopBar
+        left={
+          <>
+            <BrandLink />
+            <b className="text-[1.75rem] font-semibold text-foreground select-all">{room.join_code}</b>
+          </>
+        }
+        right={
+          <>
+            <IconButton icon={LinkIcon} label="Copy Invite Link" onClick={() => void copyLink()} />
+            <IconButton
+              icon={muted ? VolumeX : Volume2}
+              label={muted ? 'Sound Off' : 'Sound On'}
+              on={!muted}
+              onClick={() => setMuted(toggleMute())}
+            />
+          </>
+        }
       >
-        <div className="flex items-center gap-3">
-          <CalloutMark size={22} />
-          <span className="font-display text-[15px] font-extrabold">Callout</span>
-          <span className="w-px h-[22px] bg-white/12" />
-          <span
-            className="code-glow font-mono text-[26px] font-bold tracking-[0.14em]"
-          >
-            {room.join_code}
-          </span>
-          <button
-            type="button"
-            onClick={() => copyLink()}
-            className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-semibold bg-primary/15 text-primary border border-primary/30 hover:bg-primary/25 transition-colors duration-150"
-          >
-            <LinkIcon className="w-[13px] h-[13px]" strokeWidth={1.75} />
-            Copy Link
-          </button>
-        </div>
+        {/* Beside two full cards there is no column left for the games list. */}
+        {friendWon ? <BoardLegend games={legendGames} className="flex-nowrap max-[1100px]:hidden" /> : roundStatus}
+      </TopBar>
 
-        <div className="flex items-center gap-4">
-          {/* A round nobody wins used to be a dead end: New Round and End Night
-              lived only inside the win banner. The host keeps them here while
-              the round is still open, and the banner takes over once it shows,
-              so the pair is never on screen twice. */}
-          {isHost && !hasWinners && (
-            <div className="flex items-center gap-2">
-              <HostControls
-                onNewRound={() => { void onNewRound(); }}
-                onEndGame={() => { void onEndGame(); }}
-                hostAction={hostAction}
-                swapGames={swapGames}
-                onSwapGames={onSwapGames}
-                onLoadSwapPlan={onLoadSwapPlan}
-                stylePreset={styles.preset ?? 'default'}
-                onSetStyle={onSetStyle}
-              />
-            </div>
-          )}
-
-          {/* Here even while the win banner is up: a round that just ended is
-              exactly when a missing host leaves everyone stuck. */}
-          {hostOffer && <TakeHost offer={hostOffer} layout="header" />}
-
-          <span className="shrink-0 text-[14px] font-medium text-muted-foreground">
-            Round {roundNumber}
-          </span>
-
-          {/* The Live pill is the only connection affordance while things are
-              fine; when they are not, the amber bar below takes over. */}
-          {!isReconnecting && (
-            <span className={cn(PILL, 'gap-1.5 bg-success/12 text-success border border-success/25')}>
-              <span
-                className="w-[7px] h-[7px] rounded-full bg-success"
-                style={{ boxShadow: '0 0 9px var(--success)' }}
-              />
-              Live
-            </span>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setMuted(toggleMute())}
-            className="text-muted-foreground hover:text-foreground transition-colors duration-150"
-            title={muted ? 'Unmute Sounds' : 'Mute Sounds'}
-          >
-            {muted
-              ? <VolumeX className="w-[18px] h-[18px]" strokeWidth={1.75} />
-              : <Volume2 className="w-[18px] h-[18px]" strokeWidth={1.75} />}
-          </button>
-        </div>
-      </header>
-
-      {/* Dropped realtime: a bar, not a dialog. The board stays markable and
-          catches up when the channel comes back. */}
-      {isReconnecting && (
-        <div className="relative z-20 shrink-0">
-          <div
-            className="h-[3px] w-full bg-accent"
-            style={{ boxShadow: '0 0 10px var(--accent)' }}
-          />
-          <span className={cn(PILL_TYPE, 'absolute right-5 top-[5px] text-accent')}>
-            Reconnecting
-          </span>
-        </div>
-      )}
-
-      {/* The win moment: a band, never a wall. The board below stays live so
-          second place is still up for grabs. */}
-      {hasWinners && (
+      {first && (
         <WinBanner
           winners={winners}
           patternLabel={patternLabel}
-          roundNumber={roundNumber}
-          isHost={isHost}
-          onNewRound={() => { void onNewRound(); }}
-          onEndGame={() => { void onEndGame(); }}
-          hostAction={hostAction}
+          currentPlayerId={currentPlayerId}
+          avatarUrl={(friendWon ? rail.find((o) => o.playerId === first.playerId)?.avatarUrl : player?.avatar_url) ?? null}
         />
       )}
 
-      {/* ── Body ───────────────────────────────────────────────────────── */}
-      <div
-        className={cn(
-          'flex-1 min-h-0 flex gap-5 px-[22px] transition-[padding] duration-300 ease-out',
-          hasWinners ? 'pt-[14px] pb-[18px]' : 'py-5',
+      <div className={GAME_COLUMNS[layout]}>
+        {winnerSeat && first ? (
+          <section aria-label={`${winnerSeat.displayName}'s card`} className="is-theirs grid min-h-0 grid-rows-[2.25rem_minmax(0,1fr)] gap-3">
+            <div className="flex min-w-0 items-center gap-4">
+              <span className="flex min-w-0 items-center gap-2.5">
+                <PlayerAvatar playerId={winnerSeat.playerId} displayName={winnerSeat.displayName} avatarUrl={winnerSeat.avatarUrl} size="sm" />
+                <b className="truncate text-[1.75rem] leading-tight font-semibold text-foreground">{winnerSeat.displayName}</b>
+              </span>
+              <span className="shrink-0 tabular-nums">{winnerSeat.marks.length}/{totalSquares}</span>
+              <span className="truncate font-semibold text-theirs">{patternLabel}, 1st Place</span>
+            </div>
+            <div className="board-space items-start justify-items-start">
+              <div className="board-fit">
+                <BingoBoard
+                  items={winnerSeat.card}
+                  boardSize={size}
+                  styles={styles}
+                  markedIndices={new Set(winnerSeat.marks)}
+                  winLine={winCells(new Set(winnerSeat.marks), size, freeIndexIn(winnerSeat.card), first.pattern)}
+                  theirs
+                />
+              </div>
+            </div>
+          </section>
+        ) : (
+          <div className="min-h-0">{!friendWon && friends}</div>
         )}
-      >
 
-        {/* Hero: my board, the primary verb, the biggest thing on screen.
-            The panel hugs the grid (grid + 20px padding either side) rather
-            than stretching, and is centered in the space left of the rail — a
-            stretched panel leaves the board floating off-center. The column
-            is the size container the grid is fitted against (hero-fit.ts).
-            The panel's padding, gap and name-row height come from the same
-            constants as that formula, so the two cannot drift apart. */}
-        <div className="hero-fit flex-1 min-w-0 flex justify-center">
-        <section
-          // self-start: the column stretches to the window's full height (it is
-          // the size container), but the panel must hug the grid — on a tall
-          // half-width window a stretched panel leaves empty glass under the board.
-          className="glass w-fit self-start flex flex-col items-center rounded-2xl overflow-hidden"
-          style={{ padding: `${PANEL_PAD_Y}px ${PANEL_PAD_X}px`, gap: PANEL_GAP }}
-        >
-          <div
-            ref={setNameRow}
-            className="flex items-center justify-between gap-3 transition-[width] duration-300 ease-out"
-            style={{ width: gridW, height: NAME_ROW_H }}
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                className="w-[30px] h-[30px] rounded-full flex items-center justify-center font-display text-[14px] font-bold text-white shrink-0"
-                style={{ background: playerColor(currentPlayerId) }}
-              >
-                {getInitials(displayName).slice(0, 1)}
-              </span>
-              <span data-hero-name className="font-display text-[20px] font-bold truncate">{displayName}</span>
-              {/* My own placing replaces the "this is you" pill — once I have
-                  won, which board is mine is no longer the news. On a card
-                  with games the legend takes the pill's width instead: at the
-                  608px board the row cannot hold name, pill, legend, note and
-                  score at once (196 + 226 + 174 > 608 with a short name), and
-                  the biggest board on screen is plainly mine. */}
-              {myPlacing ? (
-                <span
-                  className={cn(PILL, 'shrink-0 text-background')}
-                  style={{ backgroundColor: 'var(--gold)' }}
-                >
-                  {placeLabel(myPlacing)}
-                </span>
-              ) : legendGames.length > 0 ? null : (
-                <span className={cn(PILL, 'shrink-0 bg-primary/15 text-primary border border-primary/30')}>
-                  Your Board
-                </span>
-              )}
-              {isHost && <span className={cn(PILL, 'shrink-0 bg-primary/15 text-primary')}>Host</span>}
+        <section aria-label="Your card" className={cn('grid min-h-0 gap-3', friendWon ? 'grid-rows-[2.25rem_minmax(0,1fr)]' : 'grid-rows-[minmax(0,1fr)]')}>
+          {friendWon && myStatus}
+          <div key="board" className={cn('board-space', friendWon && 'items-start justify-items-start')}>
+            <div
+              // Keyed on gameId so a new round remounts the board and the flip plays.
+              key={gameId ?? 'no-game'}
+              className="call-flip board-fit"
+            >
+              <BingoBoard
+                items={card}
+                boardSize={size}
+                styles={styles}
+                markedIndices={markedSet}
+                // Traditional: squares that were called but not marked yet are
+                // ringed. Honor play has no caller, so nothing is.
+                calledIndices={dev?.called ? new Set(dev.called) : isTraditional ? calledGridIndices : undefined}
+                winLine={myWin ? winCells(markedSet, size, freeIndexIn(card), myWin.pattern) : undefined}
+                onMarkSquare={handleMark}
+              />
             </div>
-
-            <div className="flex items-center gap-[14px] shrink-0">
-              {/* The key to the square marks, in the row that already sits
-                  above the board: a row of its own would take its height
-                  from the board. Icons only when the names do not fit. */}
-              <BoardLegend games={legendGames} showNames={showLegendNames} className="mr-1" />
-              <span
-                className={cn(
-                  'text-[13px] font-semibold',
-                  myOneAway ? 'text-accent'
-                    : myLineLabel === 'No line yet' ? 'text-muted-foreground'
-                    : 'text-foreground',
-                )}
-              >
-                {myLineLabel}
-              </span>
-              <span className="tabular-nums text-[15px] font-bold">
-                {marks.length} / {totalSquares}
-              </span>
-            </div>
-          </div>
-
-          <div
-            // Keyed on gameId so a new round remounts the grid and the flip
-            // plays; the width transition covers the banner arriving/leaving.
-            key={gameId ?? 'no-game'}
-            className="call-flip transition-[width] duration-300 ease-out"
-            style={{ width: gridW }}
-          >
-            <BingoBoard
-              items={card}
-              boardSize={size}
-              styles={styles}
-              markedIndices={markedSet}
-              // Traditional: called-but-unmarked squares glow so players can
-              // spot them. Honor: no caller, so "called" mirrors marked. The
-              // harness can add called squares to check the called wash beside a marker.
-              calledIndices={
-                dev?.called ? new Set([...dev.called, ...marks])
-                  : isTraditional ? calledGridIndices : markedSet
-              }
-              laneIndices={laneIndices}
-              onMarkSquare={handleMark}
-              gapClass="gap-2"
-              // 12px (11px under the banner or on 6×6) is the design size and
-              // holds down to ~92px squares — every 5×5 layout at 1280×670 and
-              // up. Only a smaller fitted grid eases the text toward 11px, so
-              // three lines still fit inside the square instead of clipping.
-              // cqw is the square's own width: each cell is an @container.
-              squareClassName={cn(
-                'rounded-[6px] font-medium',
-                hasWinners || size >= 6
-                  ? 'text-[clamp(11px,12cqw,11px)]'
-                  : 'text-[clamp(11px,13cqw,12px)]',
-              )}
-            />
           </div>
         </section>
-        </div>
 
-        {/* Rail: everyone else, always on screen, never asking for a click. */}
-        <aside
-          className={cn(
-            'w-[300px] shrink-0 flex flex-col overflow-y-auto pr-1.5',
-            '[scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.18)_transparent]',
-            hasWinners ? 'gap-[10px]' : 'gap-3',
-          )}
-        >
-
-          {/* Caller tools ride above the players in traditional mode. */}
-          {isTraditional && isHost && gameId && (
-            <div className="glass rounded-xl p-3">
-              <CallerPanel gameId={gameId} confirmHost={confirmHost} onCallNext={onCallNext} />
-            </div>
-          )}
-
-          {isTraditional && (
-            <div className="glass rounded-xl p-3 space-y-3">
-              <p className="font-display text-[14px] font-bold text-muted-foreground">
-                Called Items
-              </p>
-              <CalledItems />
-            </div>
-          )}
-
-          {/* The banner is already saying the loud thing; the rail label would
-              only be competing with it for the same two seconds. */}
-          {!hasWinners && (
-            <div className="flex items-baseline justify-between px-0.5">
-              <p className="font-display text-[14px] font-bold">
-                Everyone Else
-              </p>
-              <span className="text-[13px] font-medium text-muted-foreground">
-                {rail.length} Playing
-              </span>
-            </div>
-          )}
-
-          {rail.length === 0 ? (
-            <p className="text-[13px] text-muted-foreground px-0.5">
-              Nobody else is here yet. Share the link.
-            </p>
+        <div className={cn('@container flex min-h-0 flex-col gap-6', !friendWon && !isTraditional && 'justify-center', isTraditional && 'overflow-y-auto')}>
+          {friendWon ? (
+            <div className="min-h-0 flex-1">{friends}</div>
           ) : (
-            rail.map((other) => (
-              <RailCard
-                key={other.playerId}
-                displayName={other.displayName}
-                card={other.card}
-                marks={other.marks}
-                boardSize={size}
-                freeSpace={free}
-                synced={other.synced}
-                isHost={other.playerId === hostId}
-                winner={winnerById.has(other.playerId)}
-                finishPosition={winnerById.get(other.playerId)?.position ?? null}
-                winPattern={winnerById.get(other.playerId)?.winner.pattern}
-                miniSize={hasWinners ? 90 : undefined}
-              />
-            ))
+            <BoardLegend games={legendGames} layout="column" className={cn(!isTraditional && 'justify-self-end self-end')} />
           )}
-        </aside>
+          {calling}
+        </div>
       </div>
-    </div>
+
+      <footer className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-6">
+        <span>{friendWon && roundStatus}</span>
+        {layout === 'iWon' && isHost ? (
+          <button
+            type="button"
+            className={BTN_MAIN}
+            onClick={() => void onNewRound()}
+            disabled={hostAction !== null}
+            aria-busy={hostAction === 'new-round' || undefined}
+          >
+            {hostAction === 'new-round' && <LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" />}
+            {hostAction === 'new-round' ? 'Starting…' : 'New Round'}
+          </button>
+        ) : friendWon ? <span /> : myStatus}
+        <div className="flex min-w-0 justify-end">
+          {/* Here for the whole round: one that just ended is exactly when a
+              missing host leaves everyone stuck. */}
+          {hostOffer ? (
+            <TakeHost offer={hostOffer} compact />
+          ) : isHost && (
+            <HostControls
+              onNewRound={() => void onNewRound()}
+              onEndGame={() => void onEndGame()}
+              hostAction={hostAction}
+              hideNewRound={layout === 'iWon'}
+              swapGames={swapGames}
+              onSwapGames={onSwapGames}
+              onLoadSwapPlan={onLoadSwapPlan}
+              stylePreset={styles.preset ?? 'default'}
+              onSetStyle={onSetStyle}
+            />
+          )}
+        </div>
+      </footer>
+    </main>
   );
 }

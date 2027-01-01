@@ -1,8 +1,7 @@
 # DESIGN.md — Callout
 
-Design intent for the Squares bingo app. Part 1 is settled and binding. Part 2
-is deliberately incomplete: follow its guardrails, do not fill gaps with
-framework defaults, and ask before inventing.
+Design intent for the Callout bingo app. Both parts are binding. Where Part 2 is
+silent, do not fill the gap with framework defaults: ask before inventing.
 
 Written 2026-09-07 from Ryann's own description of game night. Where something
 below is a guess rather than his words, it is marked *(guess)*.
@@ -88,12 +87,11 @@ second winner without the host doing anything.
 Two genuinely different structures were considered.
 
 **A. Scoreboard (chosen; confirmed by Ryann 2026-09-07 from the mockup canvas).** My board is the hero, filling most of the window.
-A rail on the right holds every other player's board as a live miniature,
-readable at a glance (marked squares as filled tiles, best line highlighted),
-plus name and progress. The rail is the "everyone's board on one sheet"
-request. A win is a full-width banner across the top plus confetti and the
-winner's miniature getting a gold treatment; the board stays playable
-underneath so the second winner can still happen.
+A column on the left (on the right until 2027-01-01) holds every other player's
+board as a live miniature, readable at a glance, plus name and progress. It is the
+"everyone's board on one sheet" request. A win is a full-width banner across the top
+with confetti, and a friend's winning card opens beside mine; my board stays playable
+so the second winner can still happen.
 
 **B. Arena (rejected).** Every board the same size in a grid, mine outlined.
 Feels like a spectator view and makes the primary verb worse: my squares shrink
@@ -113,11 +111,11 @@ Every screen must handle all of these, not just the happy path:
 |---|---|---|
 | Empty | Lobby with one player | Big room code + copy link, "waiting for friends" with the invite as the only CTA |
 | Loading | Room page on refresh | Skeleton of the board shape, not a spinner; marks pop in when restored |
-| Reconnecting | Realtime dropped | Thin amber bar at the top, board still markable, syncs on return |
-| Partial | A player's marks not yet received | Their miniature shows a dim "syncing" state, never 0/25 |
+| Reconnecting | Realtime dropped | "Round 1, Live" turns into "Round 1, Reconnecting" in my color; board still markable, syncs on return |
+| Partial | A player's marks not yet received | Their miniature is dimmed with "Waiting For Their Card", never 0/25 |
 | Error | A write failed | Toast, board unaffected, retry silently |
-| Dense | 6×6 card, 5 players | Rail scrolls; board never shrinks below a markable size |
-| Won | One bingo, round live | Banner + confetti + gold miniature; board stays interactive |
+| Dense | 6×6 card, 5 players | Friends' boards shrink so everyone fits; mine never drops below a markable size |
+| Won | One bingo, round live | Banner + confetti + the winner's card in full; my board stays interactive |
 | Round over | Host reset | Board flips to the new card with the round-start sound, no dialog |
 | Night over | Host ended | Game Over with Play Again (host) or waiting copy (others) |
 
@@ -133,255 +131,120 @@ requirements, not polish.
 
 ## Part 2 — Visual
 
-**Status: specified.** The guardrails below were written first and still bind;
-"Specified by the build" further down records what the upgrade (PRs #7-#12)
-actually settled, and is the reference for anything added next. The palette is
-`src/app/globals.css` and the fonts are in CLAUDE.md. Anything still not covered gets
+**Status: rebuilt 2027-01-01.** Ten rounds of mocks with Ryann replaced the 2026-09
+look (neon glow, glass panels, six themes). Why, and what it replaced:
+`docs/decisions/0013-two-colors-solid-squares.md`. Sign-in, Home, the Lobby and the
+round are built this way; Game Over, History, Leaderboard and the Library still wear
+their old layouts in the new colors and come next. Anything not covered here gets
 asked about, not filled in with a framework default.
 
-### Direction in his words
+### The idea
 
-"Gamify it. Gamer aesthetic. A little flashy, not over the top." The bingo
-sites he has used are "very bare-bones." He wants themes and colors, and a
-moment when someone hits bingo.
+A bingo card is a square, so the card is the picture on every screen. It is one
+solid square split by thin gaps, and a mark fills its square completely. Nothing
+else on the page is a box: names, scores and controls sit straight on the room
+color.
 
-### Guardrails (known now)
+### Two people colors
 
-- **Dark-first, always.** Deep charcoal ground. Light mode is a theme, not the
-  default.
-- **Neon on black, not gray on gray.** Accent glows are the signature: marked
-  squares, the winner, the live indicator. Everything not glowing is quiet so
-  the glow reads. No flat gray surfaces; use translucent glass over the ground
-  with a 1px lit edge.
-- **One loud moment.** The bingo banner is allowed to be over the top for two
-  seconds. Nothing else is. If everything glows, nothing does.
-- **Themes are palettes, not layouts.** A theme swaps ground, accent, and glow
-  color. The structure never changes between themes. Card presets and app
-  themes are separate things and should stay separate.
-- **Readable from across the room.** Player names, progress, and the room code
-  in display size. Monospace is for the room and claim codes only; numbers use
-  tabular figures (docs/decisions/0005).
-- **Motion:** 150ms micro, 300ms panel, one long celebratory sequence. Every
-  animation respects reduced-motion.
-- **Glass over gradient.** Panels are translucent with a subtle top highlight,
-  sitting on a vignetted ground, not opaque cards on a flat color.
-
-### References that fit (Mobbin, 2026-09-07)
-
-Local copies in `.design/refs/` (gitignored): `canva-lobby.webp`,
-`suno-rail.webp`, `neon-snake-board.webp`, `codecademy-win.webp`. The Mobbin
-links need a logged-in Mobbin session; the local files do not.
-
-- [Canva Live](https://mobbin.com/screens/cfe8b2c6-9b1a-4cf7-bb9b-ce4917a10d2e): the giant join code with "visit X and enter code" as the whole
-  screen. That is the lobby.
-- [Suno Radio](https://mobbin.com/screens/72ebb179-c187-41e5-9caf-0eb6f7567c9e): glass panels over a vivid blurred backdrop, live activity in a
-  side column. That is the rail.
-- [Neon Snake](https://mobbin.com/screens/2584fa5d-dd69-4543-bbb7-ea1efb656eb1) (Google AI Studio): glowing marks on a dark grid with a
-  leaderboard overlay. That is the board.
-- [Codecademy course-complete](https://mobbin.com/screens/c827145c-7d03-4771-908c-6a6c4be2abc7): full-bleed dark celebration with confetti and
-  one gold object. That is the bingo banner.
-
-### Mockups
-
-The approved game-screen mockups — Scoreboard, Arena (kept for comparison) and
-Bingo Moment — were built from the real globals.css tokens. The durable copy
-lives in **`.design/mockups/`**: the artboards themselves plus `SPEC.md`, the
-extracted geometry, copy and colour that the build was scored against. That
-folder is the reference to read; the canvas is the same work, live and
-subject to disappearing:
-https://claude.ai/code/artifact/0fd2c5cf-42bb-4202-bfe9-ed36ee460cbb
-
-### Specified by the build (2026-09-08)
-
-These were open questions when Part 2 was written. They are now answered by
-what shipped in PRs #7–#12 — this section describes the app as built, and is
-the reference for anything added next.
-
-**Type scale.** Three families, each with a job. Nothing he reads is under
-13px (ruled 2026-09-23, applied 2026-09-25); the only exemption is text sized
-by measurement, below the table.
-
-| Role | Face | Size |
-|---|---|---|
-| Win headline | Display, 800 | 38 |
-| Player name (hero) | Display, 700 | 20 |
-| Player name (rail) | Display, 700 | 17 |
-| Wordmark, rail and panel labels | Display, 700–800, Title Case | 14–15 |
-| Section labels (`SECTION_LABEL` in `src/lib/label.ts`) | Body, 600, Title Case, normal tracking | 14 |
-| Room code | Mono, 700, `0.14em` | 26 |
-| My score `N / 25` | Body, 700, tabular figures | 15 |
-| Rail score `N / 25` | Body, 700, tabular figures | 13 |
-| Pills — `Live`, `Your Board`, `1st`/`2nd`, `1st — Name`, `2nd — Open`, `Syncing`, History's placing; `Reconnecting` and `Offline` in the same type without the box | Body, 700, Title Case, tabular figures, line height 1, padding 3 × 8 (`PILL` in `src/lib/pill.ts`) | 13 |
-| Body, status lines, buttons, labels, captions, table text, chips, avatar initials | Body, 500–600 | 13 minimum |
-| Square text *(exempt: fitted)* | Body, 500, line height 1.25 | 12, 11 under the banner, on 6×6 and on small squares (floor 11, 2026-10-05) |
-
-Square text is sized by measurement (`clamp(11px, 12–13cqw, 11–12px)` against
-the square's own width), so it is the one exemption from the floor, with the
-`FREE` label inside the free square and the text-less miniature tiles. Its line
-height is 1.25, set on the text itself in BingoSquare, because a caller's
-text-size class makes `cn` drop any `leading-*` on the square. A pill is 19px
-tall (21px with a border), the height the 10px pills had, so raising the type
-did not raise any row. Every number a player compares against another number
-uses tabular figures, so digits line up down the rail. Mono is for the room
-and claim codes only (2026-10-05, docs/decisions/0005).
-
-**Radius language.** Radius encodes size, not decoration.
-
-| Radius | Where |
+| Token | Means |
 |---|---|
-| 10 (`rounded-2xl`) | Panels, the rail cards' parent, the win banner |
-| 8 (`rounded-xl`, `rounded-lg`) | Rail cards, Home cards, the banner's trophy tile |
-| 6 | Board squares, the miniature's frame |
-| 2 | Miniature tiles |
-| 999 (`rounded-full`) | Every pill, and avatars |
+| `--primary` (mine) | My marks, my name, my status, the one main button, every game symbol |
+| `--theirs` | Everyone else's marks, names, status, and their win |
+| `--ink` | Words on a filled square, button or banner |
+| `--room` / `--card` | The page / every unmarked square |
+| `--foreground` / `--muted-foreground` | Words / quiet words |
 
-Buttons stay at 6 (`rounded-md`), which puts them in the same family as a
-board square rather than as a panel.
+Every other token in `globals.css` is mixed from these, so a theme is seven values.
+Never add a third accent. Four themes, all in `src/lib/theme.ts`: **Slate** (default),
+**Warm Charcoal**, **Cool Light**, **Warm Light**. A theme never changes layout, size
+or radius. Ruled out: green felt, anything near black, and bright or "drastic" sets.
 
-**Theme set.** Six, all in `src/lib/theme.ts`, all palette-only — no theme
-changes a layout, a size or a radius. Each swaps the ground, and each carries
-its own gold so the win moment reads as metal against that particular ground.
+Card styles (Default, Classic, Neon, Slate) are separate: they recolor the squares of
+a full card through the same variables, and symbols take the style's text color.
 
-| Theme | Ground | Accent (primary) | Gold |
-|---|---|---|---|
-| Midnight (default) | `oklch(0.18 0.016 275)` blue-charcoal | Violet `oklch(0.62 0.26 278)` | `oklch(0.82 0.16 88)` |
-| Obsidian | `oklch(0.085 0.01 275)` near-black | Violet (inherited) | `oklch(0.84 0.16 88)` |
-| Forest | `oklch(0.15 0.03 152)` | Emerald `oklch(0.65 0.22 152)` | `oklch(0.83 0.15 92)` warmer, to clear the emerald |
-| Ocean | `oklch(0.15 0.03 220)` | Sky `oklch(0.65 0.18 210)` | `oklch(0.84 0.15 90)` |
-| Crimson | `oklch(0.15 0.03 18)` | Rose `oklch(0.65 0.22 15)` | `oklch(0.85 0.15 95)` pushed yellow, to clear the red ground |
-| Latte (light) | `oklch(0.96 0.012 80)` cream | Violet `oklch(0.52 0.26 278)` | `oklch(0.60 0.14 82)` darkened to survive on cream |
+### Board
 
-Amber stays fixed at `oklch(0.77 0.175 70)` in every theme: a marked square
-must mean the same thing everywhere. Card style presets are a separate axis
-and do not follow the app theme.
+- 2px gaps, 10px corners on the whole card, no outline, no frame, no shadow.
+- Symbol above the words, both centered. Every game's symbol is one color; the shape
+  tells games apart, and the same color in the games list makes that list the key.
+  A full-color logo keeps its own colors.
+- Lit: solid, ink words, weight 600. Called but unmarked (Traditional): a 3px ring.
+- Won: the winning line stays solid, other marks drop to 28%, other words go quiet.
+- Another player's board in the list has no words, only marks.
 
-**The bingo sequence, beat by beat.** One loud moment, roughly two seconds.
+### Type and size
 
-1. `playBingo()` — the fanfare fires first, because it is what pulls a head
-   away from the other monitor.
-2. The banner slides down from the top of the body over **300 ms**, in flow
-   between the header and the board — never over it. The hero grid transitions
-   608 → 520 px and the miniatures 108 → 90 px in the same 300 ms, so the
-   banner takes its space from the layout rather than covering it.
-3. Two confetti cannons fire from the top corners for **1.5 s** — violet,
-   amber, gold, pink.
-4. The winner's rail card turns gold: gold border and glow, a `1ST`
-   beside the score, gold progress fill, and the miniature outlines the winning
-   line in gold instead of emerald.
+Jost everywhere, 400 and 600. JetBrains Mono only for claim codes; room codes never
+contain 0, O, 1, I or L, so they use Jost. Numbers are tabular.
 
-The board stays interactive the whole time. A **second winner** is a quieter
-echo of the same shape: the fanfare again, a single centre burst, a `2ND` pill,
-gold on their card; the banner's headline stays with the first winner and only
-the `2ND — OPEN` pill fills in.
-
-**Reduced motion:** the banner simply appears — no slide, no confetti. The
-fanfare still plays; a sound is not motion. Nothing else is cancelled.
-
-**The miniature board.** Someone else's whole board, readable without a click.
-20 px tiles at the 108 px default, 16.4 px at the 90 px size the win banner
-forces; 2 px gaps, 6 px frame padding, radius 6 on the frame and 2 on a tile.
-
-| Tile | Meaning |
+| Role | rem |
 |---|---|
-| Amber fill + glow | Marked |
-| Violet fill | Free space |
-| Emerald 1 px outline | On their best line |
-| Gold 1 px outline | The line that won it |
+| Captions, tooltips | .9375 |
+| Body, squares | 1.0625 |
+| Names, card titles | 1.75 |
+| Win headline | 4.75 (a friend), 5.5 (me) |
+| Room code in the lobby | 6.5 |
 
-A rail card pairs the miniature with the name, a tabular `N / 25`, a 4 px progress
-bar (emerald when they are one away, amber otherwise) and the same best-line
-sentence my own board uses: `Row 3 — one away`, `Column 2 — two away`,
-`No line yet`, `Bingo — column 2`. The name has its line to itself — no avatar
-circle — because beside the miniature the column is 134px (152px under the
-banner) and a real name at 17px ("Asian Baby Boi", 116px) did not fit after a
-26px avatar; the `1ST`/`2ND` pill sits beside the score. At 13px the sentence
-may take two balanced lines inside the miniature's height.
+Rebuilt screens (`.fit-screen`) grow with the window: 1rem is 16px at 1280×800, never
+under 14 or over 28. Nothing is under 13px except words inside a square, which are
+fitted to the square with a floor of 11. Boards fill a size container (`.board-space`),
+so no window clips or scrolls one.
 
-**Reconnecting and syncing.** Both are ambient; neither takes a click or
-covers the board.
+Corners are soft and few: cards 10, buttons 8. Spacing stays on the 4px scale.
 
-- **Reconnecting.** The `LIVE` pill is replaced by a 3 px amber bar spanning
-  the full width under the header, glowing, with a `RECONNECTING` at the
-  right edge. The board stays markable and catches up when the channel returns.
-- **Syncing.** A player whose marks have not arrived renders their miniature at
-  45 % opacity with a `SYNCING` pill where the score goes — never `0 / 25`,
-  which would be a lie about someone's board. They also sort to the bottom of
-  the rail: an unknown board must not outrank a known one.
+### Controls
+
+- **One main button per screen**, filled, always the next step.
+- **Everything else is an icon** (`IconButton`, `IconLink`), named on hover and to
+  screen readers by the same label. Two exceptions keep words: Copy Invite Link in
+  the lobby, and Use This Card.
+- People are pictures first: their Discord picture, or initials in their color.
+  A crown marks the host.
+- The top line is the same everywhere: logo, then the room or the way back, then
+  icons, with your own picture last. The logo is drawn in the theme's two colors.
+
+### Screens
+
+- **Sign-in:** logo, name, one button, and a won card.
+- **Home:** tonight's card full size in the middle, the next ones either side. Wins
+  bottom left, join bottom right, Rejoin in the top line while a room is live.
+- **Lobby:** the code and the people on the left, the card they will play on the right.
+- **Round:** friends in one column on the left, my board in the middle, games on the
+  right (and the caller's tools in Traditional). Friends never sit on both sides.
+- **A friend wins:** their card, with its words, beside mine. Everyone else on the right.
+- **I win:** my card stays in the middle and New Round becomes the main button.
+
+### The bingo moment
+
+One loud moment. A solid band in the winner's color drops in under the top line in
+300ms and takes its space from the boards, never covering them. Confetti falls inside
+the band, behind the words, and settles along its bottom edge; the fanfare plays.
+Mine stays playable. Second place replays the confetti and the sound and fills in the
+second line. Reduced motion shows the band and the settled confetti with no movement.
+
+### Motion
+
+150ms on hover and marks, 300ms on the banner, and the cards flip in when a round
+starts. Everything respects reduced motion.
 
 ### Rulings
 
-One line each, dated, so they are not relitigated.
-
-- **Landing History and Leaderboard tiles (2026-09-24).** Colour identity, no
-  glow: a tinted icon plate per link (violet History, gold Leaderboard),
-  display-face title at 16, subtitle at 13. They stay smaller than Host/Join,
-  because they are aftermath. Rejected: promoting them to peer cards with a
-  glow, since the glow belongs to the win.
-- **Game Over links to tonight's history (2026-09-24).** Everyone gets a
-  Tonight's Results button between Play Again and Back to Home. It opens
-  `/history?night=<room id>` with that night expanded. The "no history chrome
-  on the game screen" rule covers live play, not Game Over.
-- **History text floor and card snapshot (2026-09-24).** Nothing on History
-  is under 13px except the `1ST`/`2ND` pill, which follows the app-wide pill
-  scale. The Your Card snapshot is 480px wide with the hero board's square
-  text sizing, so every word fits whole; it must not shrink back to thumbnail
-  size, where long words broke mid-word.
-- **Latte landing tiles are flat (2026-09-24).** On Latte the History and
-  Leaderboard tiles drop the glass drop shadow (`.glass-tile`) to match the
-  flat Host/Join cards above them. Latte glass everywhere else is unchanged.
-- **Game marker (2026-09-24).** A square on a card with games carries its
-  game's icon alone in the top-left corner, in the game colour, stroke 1.75:
-  16px, 14px on squares under 88px, 12px under 78px (the text then sits below
-  it). The square's face is untouched, so marked amber, the hot lane and the
-  called wash read as before, and a marked square keeps its marker. The legend
-  (icon + name at 13, only the games on that card) sits in the hero name row,
-  where it takes the Your Board pill's place, and above the History snapshot;
-  the names fall back to icons when the row cannot hold them. Rail miniatures
-  stay plain. The `car` key draws the front-view car. Rejected: a 12% wash (a
-  Call of Duty square on the hot lane was 0.02–0.03 OKLab from marked amber),
-  a 3px edge bar plus the icon ("too much going on"), a solid corner tab
-  (busier still).
-- **Game palette (2026-09-24).** Sky `oklch(0.64 0.15 240)`, cyan
-  `oklch(0.61 0.11 200)`, rose `oklch(0.62 0.22 8)`, orange
-  `oklch(0.66 0.19 38)`, pink `oklch(0.66 0.21 345)`. Each is at least 3:1 on
-  the Latte square (sky 2.9:1 on the bare Latte ground) and 4.2:1 on the
-  Midnight square, with hues clear of amber, gold, emerald and violet; orange
-  is darker and redder than amber (0.145 apart in OKLab, was 0.097). The DB
-  stores the keys, so the values can move without a migration. Icon keys also
-  offer Skull and Bomb.
-- **Type floor (2026-09-25).** 13px floor applied app-wide; pills 13px; square
-  text stays fitted and exempt; square line height 1.25. The pill scale is one
-  constant (`src/lib/pill.ts`) with tracking cut from 0.10em to 0.04em so 13px
-  does not shout. The rail card drops its avatar and moves the placing pill
-  beside the score so real names show whole; the profile dialog scrolls inside
-  the window instead of running off it.
-- **Card builder is a list he fills (2026-10-01).** New cards start empty;
-  library rows toggle Add / Added (quiet) / Remove (on hover); the card is a
-  numbered list with dashed Empty rows and ✕ per square; Fill Empty (amber
-  split button, mix in its menu) is the only random step. Pins, Swap and
-  Reshuffle are gone. Rejected: the random deal with holds ("the most
-  confusing thing ever"). See docs/decisions/0004.
-- **Game logos (2026-10-02).** A game can carry an uploaded logo (chip →
-  Add Logo); it replaces the coloured icon on every surface. His picks are
-  one-colour white marks (the MW wordmark, the Rocket League car) because
-  they "don't detract from the square itself". Rejected: full-colour box-art
-  icons (mush at 16px) and the coloured shield/badge emblems. White marks
-  vanish on Latte. (2026-10-05: the silhouette amendment below already draws
-  them in the game colour on every theme, Latte included; Latte stays a
-  theme he can pick and must look right.)
-  Amended the same day: on Classic's white squares the white marks vanished
-  entirely, so a one-colour logo is now drawn as a silhouette in the game's
-  colour (MW orange, RL blue). Only a logo uploaded as full colour keeps its
-  own pixels.
-- **Card frame and styles (2026-10-02).** A style with its own card colour
-  frames the squares on all four sides at the gap width, with rounded
-  corners; before, the colour showed only between squares and the outer row
-  "looked truncated". Styles cut to four: Default, Classic, Neon, Slate
-  (Ocean, Sunset, Forest and Retro removed).
-- **Host takeover (2027-01-01).** When the host has been gone a minute, the header
-  shows "Ryann Dropped Out" and a filled Take Over button where the host's own
-  buttons sit; the lobby and Game Over use the host button's place. A returning
-  host gets a quieter Take Back. A violet Host pill marks who is hosting, beside
-  the name on my board and beside the score in the rail. Rejected: a strip under
-  the header (it pushes the board off a 1280x800 window) and a "You're Hosting
-  For Ryann" line (it squashes the buttons).
+- **Ruled out in the mocks (2027-01-01).** Ticket-shaped cards ("It needs to look like
+  a bingo, square"); confetti or shapes scattered over the page; lots of outlined
+  boxes; friends split across both sides; a page of words where icons would do.
+- **Room names are gone (2027-01-01).** A room name beside a card name read as two
+  names for one night. Hosting no longer asks; old nights keep theirs in History.
+- **Game Over links to tonight's history (2026-09-24).** Everyone gets a Tonight's
+  Results button. It opens `/history?night=<room id>` with that night expanded.
+- **History card snapshot (2026-09-24).** 480px wide so every word fits whole; it must
+  not shrink back to a thumbnail.
+- **Game palette (2026-09-24), Library only.** Sky, cyan, rose, orange and pink, stored
+  as keys in the database, values in `globals.css`. Boards no longer use them.
+- **Card builder is a list he fills (2026-10-01).** New cards start empty and Fill Empty
+  is the only random step. See docs/decisions/0004.
+- **Game logos (2026-10-02).** An uploaded one-color logo is drawn as a silhouette;
+  only a logo uploaded as full color keeps its own pixels.
+- **Host takeover (2027-01-01).** When the host has been gone a minute, "Ryann Dropped
+  Out" and Take Over stand where the host's own buttons sit. A returning host gets a
+  quieter Take Back.

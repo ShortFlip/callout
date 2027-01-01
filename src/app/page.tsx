@@ -1,18 +1,22 @@
 'use client';
 
-import { CalloutMark } from '@/components/layout/CalloutMark';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus, ArrowRight, LogIn, Crown, Ticket } from 'lucide-react';
+import Link from 'next/link';
+import { KeyRound, LogIn } from 'lucide-react';
 import { CreateRoomDialog } from '@/components/game/CreateRoomDialog';
-import { TemplateList } from '@/components/game/TemplateList';
-import { useCrewSummary } from '@/components/home/CrewSummary';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { CardShelf } from '@/components/home/CardShelf';
+import { WinTally } from '@/components/home/WinTally';
+import { BoardSkeleton } from '@/components/board/BoardSkeleton';
+import { LoadError } from '@/components/layout/LoadError';
+import { Brand, MainNav, TopBar } from '@/components/layout/TopBar';
+import { IconButton } from '@/components/ui/icon-button';
+import { useHostCards } from '@/hooks/useHostCards';
+import { BTN_MAIN } from '@/lib/main-button';
+import { cn } from '@/lib/utils';
 import { normalizeRoomCode, isValidRoomCode } from '@/lib/game/room-code';
 import { createClient } from '@/lib/supabase/client';
 import { getLastRoom, clearLastRoom, type LastRoom } from '@/lib/utils/last-room';
-import type { CardTemplate } from '@/types/card';
 
 // How long a remembered room stays offerable. A game night is one evening; a
 // chip for yesterday's room is noise, not help.
@@ -25,14 +29,11 @@ export default function HomePage() {
   const [joinError, setJoinError] = useState('');
   // Null until we have confirmed with the database that the room is still live.
   const [rejoin, setRejoin] = useState<LastRoom | null>(null);
-  // The card Host This picked. Null leaves the choice to the Create a Room
-  // dialog, which preselects the last hosted card (saved or not).
-  const [hostCard, setHostCard] = useState<CardTemplate | null>(null);
-  const { crewRow, tiles } = useCrewSummary();
+  const { cards, chosen, choose, remove, failed, retry } = useHostCards();
 
   // Offer a one-click way back into the room this browser was last in, but only
   // while that room is still going. Anything unexpected (no memory, stale
-  // memory, room finished, query failed) leaves the chip hidden.
+  // memory, room finished, query failed) leaves the button hidden.
   useEffect(() => {
     const last = getLastRoom();
     if (!last) return;
@@ -50,16 +51,11 @@ export default function HomePage() {
       .then(({ data, error }) => {
         if (cancelled) return;
         if (error) {
-          // Silent: the join box below still works, so there is nothing to
-          // tell the player about.
+          // Silent: the join box still works, so there is nothing to tell the player about.
           console.error('Failed to check the last room:', error);
           return;
         }
-        if (!data) {
-          clearLastRoom();
-          return;
-        }
-        if (data.status === 'finished') {
+        if (!data || data.status === 'finished') {
           clearLastRoom();
           return;
         }
@@ -71,145 +67,97 @@ export default function HomePage() {
     };
   }, []);
 
-  function handleJoinInput(e: React.ChangeEvent<HTMLInputElement>) {
-    const normalized = normalizeRoomCode(e.target.value).slice(0, 6);
-    setJoinCode(normalized);
-    setJoinError('');
-  }
-
   function handleJoin(e: React.FormEvent) {
     e.preventDefault();
     if (!isValidRoomCode(joinCode)) {
-      setJoinError('Enter a valid 6-character room code.');
+      setJoinError('Enter All 6 Characters');
       return;
     }
     router.push(`/room/${joinCode}`);
   }
 
-  // Wide layout (audit item 5, 2026-10-05): no width cap, the page fills the
-  // second monitor. A night's setup is check a card → host, so Your Cards takes
-  // the main panel and Host/Join sit in a rail beside it. Fixed to the window
-  // height so nothing scrolls at 1280×800; below ~720px tall the page scrolls
-  // instead of crushing the cards. The extra top padding clears the fixed
-  // profile avatar in the top-right corner.
   return (
-    <main className="flex h-screen min-h-[720px] flex-col gap-5 px-10 pt-14 pb-7">
-      {/* ── Hero band: marquee left, the crew's live numbers right ── */}
-      <section className="glass grid shrink-0 grid-cols-[1fr_minmax(0,520px)] items-center gap-8 rounded-2xl px-8 py-6">
-        <div className="flex min-w-0 items-center gap-6">
-          <CalloutMark size={88} />
-          <div className="min-w-0 space-y-2">
-            <h1 className="font-display text-7xl font-black leading-none tracking-tight">CALLOUT</h1>
-            <p className="text-muted-foreground">Real-time bingo for your friend group.</p>
-            {crewRow && <div className="pt-1">{crewRow}</div>}
-          </div>
-        </div>
-        {tiles}
-      </section>
+    <main className="fit-screen grid h-screen grid-rows-[auto_minmax(0,1fr)_3.5rem] gap-3 px-10 py-6 text-[1.0625rem] leading-tight text-muted-foreground">
+      <TopBar left={<Brand large />} right={<MainNav />}>
+        {/* The way back into a live room is the brightest thing up here. */}
+        {rejoin && (
+          <button
+            type="button"
+            onClick={() => router.push(`/room/${rejoin.code}`)}
+            className="flex h-11 cursor-pointer items-center gap-2.5 rounded-lg bg-theirs px-5 font-semibold text-ink transition-opacity duration-150 outline-none hover:opacity-85 active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <LogIn className="size-5" />
+            Rejoin {rejoin.code}
+          </button>
+        )}
+      </TopBar>
 
-      {/* Rejoin — above everything else in the body so the way back into a
-          live room is the first thing a returning player sees. */}
-      {rejoin && (
-        <button
-          type="button"
-          onClick={() => router.push(`/room/${rejoin.code}`)}
-          className="flex shrink-0 items-center gap-3 rounded-xl border border-primary/40 bg-primary/10 px-5 py-3 text-left transition-colors hover:bg-primary/15 active:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <LogIn className="w-5 h-5 text-primary shrink-0" />
-          <p className="min-w-0 flex-1 truncate">
-            <span className="font-display text-base font-bold">
-              Rejoin{rejoin.name ? ` ${rejoin.name}` : ''}
-            </span>
-            <span className="ml-2 text-sm text-muted-foreground">
-              You were in <span className="font-mono">{rejoin.code}</span>
-            </span>
-          </p>
-          <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" />
-        </button>
+      {failed ? (
+        <LoadError title="Couldn't Load Your Cards" onRetry={retry} className="w-96 place-self-center" />
+      ) : cards === null ? (
+        <div className="board-space" role="status" aria-label="Loading your cards">
+          <BoardSkeleton className="max-w-[31rem] board-fit" />
+        </div>
+      ) : chosen ? (
+        <CardShelf cards={cards} chosen={chosen} onChoose={choose} onRemove={(card) => void remove(card)} />
+      ) : (
+        <div className="grid min-h-0 grid-rows-[minmax(0,31rem)_auto] content-center gap-6">
+          <div className="board-space"><EmptyBoard /></div>
+          <p className="text-center">Build your first card in the Library, then host it here.</p>
+        </div>
       )}
 
-      <div className="grid min-h-0 flex-1 grid-cols-[1fr_340px] gap-5">
-        {/* ── Your Cards: the main panel ── */}
-        <section className="glass min-h-0 rounded-2xl p-5">
-          <TemplateList selectedId={hostCard?.id ?? null} onHost={setHostCard} />
-        </section>
+      <footer className="tip-up grid grid-cols-[1fr_auto_1fr] items-center gap-6">
+        <WinTally />
+        {cards?.length === 0 ? (
+          <Link href="/library?new" className={BTN_MAIN}>Build A Card</Link>
+        ) : (
+          <button type="button" className={BTN_MAIN} disabled={!chosen} onClick={() => setCreateOpen(true)}>
+            Host This Card
+          </button>
+        )}
+        <form onSubmit={handleJoin} className="relative flex items-center gap-3 justify-self-end">
+          <KeyRound className="size-[1.375rem]" aria-hidden />
+          <input
+            value={joinCode}
+            onChange={(e) => {
+              setJoinCode(normalizeRoomCode(e.target.value).slice(0, 6));
+              setJoinError('');
+            }}
+            placeholder="Room Code"
+            aria-label="Room Code"
+            aria-invalid={joinError ? true : undefined}
+            maxLength={6}
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            className={cn(
+              'h-9 w-28 border-b-2 bg-transparent text-foreground uppercase outline-none transition-colors duration-150',
+              'placeholder:text-muted-foreground placeholder:normal-case placeholder:opacity-100 hover:border-muted-foreground focus:border-foreground',
+              joinError ? 'border-destructive' : 'border-input',
+            )}
+          />
+          <IconButton type="submit" icon={LogIn} label="Join Room" className="tip-left" />
+          {joinError && (
+            <p role="alert" className="absolute right-0 bottom-full text-[max(13px,0.9375rem)] whitespace-nowrap text-destructive">
+              {joinError}
+            </p>
+          )}
+        </form>
+      </footer>
 
-        {/* ── Rail: Host (the page's one primary button), then Join ── */}
-        <div className="flex min-h-0 flex-col gap-4">
-          <div className="flex flex-1 flex-col gap-4 rounded-2xl border border-border bg-card p-5">
-            <div className="flex items-start gap-3.5">
-              <span className="grid size-11 shrink-0 place-items-center rounded-[10px] border border-primary/40 bg-primary/15">
-                <Crown className="size-[22px] text-primary" />
-              </span>
-              <div className="space-y-1">
-                <h2 className="font-display text-lg font-bold">Host a Game</h2>
-                <p className="text-sm text-muted-foreground">Share the room code with your crew.</p>
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <p className="text-[13px] font-semibold text-muted-foreground">Card</p>
-              <div className="rounded-lg border border-border px-3 py-2.5">
-                {hostCard ? (
-                  <>
-                    <p className="truncate text-sm font-semibold">{hostCard.name}</p>
-                    <p className="text-[13px] tabular-nums text-muted-foreground">
-                      {hostCard.board_size}×{hostCard.board_size} · from Your Cards
-                    </p>
-                  </>
-                ) : (
-                  <p className="text-[13px] text-muted-foreground">
-                    Pick one with Host This, or choose in the next step.
-                  </p>
-                )}
-              </div>
-            </div>
-            <Button size="lg" className="mt-auto h-12 w-full gap-2 text-base" onClick={() => setCreateOpen(true)}>
-              <Plus className="w-4 h-4" />
-              Create a Room
-            </Button>
-          </div>
-
-          <div className="flex shrink-0 flex-col gap-3 rounded-2xl border border-border bg-card p-5">
-            <div className="flex items-center gap-3.5">
-              <span className="grid size-11 shrink-0 place-items-center rounded-[10px] border border-success/40 bg-success/15">
-                <Ticket className="size-[22px] text-success" />
-              </span>
-              <h2 className="font-display text-lg font-bold">Join a Game</h2>
-            </div>
-            {/* Code and button on one row: stacked, the rail overflowed 1280×800
-                whenever the Rejoin bar showed. */}
-            <form onSubmit={handleJoin} className="grid grid-cols-[1fr_auto] gap-2">
-              <Input
-                placeholder="ABC123"
-                value={joinCode}
-                onChange={handleJoinInput}
-                className="h-9 min-w-0 font-mono text-center text-lg tracking-[0.2em] uppercase"
-                maxLength={6}
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
-                aria-label="Room code"
-              />
-              <Button
-                type="submit"
-                variant="outline"
-                className="h-9 gap-2"
-                disabled={joinCode.length < 6}
-              >
-                Join
-                <ArrowRight className="w-4 h-4" />
-              </Button>
-              {joinError && <p className="col-span-2 text-[13px] text-destructive">{joinError}</p>}
-            </form>
-          </div>
-        </div>
-      </div>
-
-      <CreateRoomDialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        card={hostCard ? { kind: 'saved', templateId: hostCard.id } : undefined}
-      />
+      {chosen && (
+        <CreateRoomDialog open={createOpen} onOpenChange={setCreateOpen} card={{ kind: 'saved', templateId: chosen.id }} />
+      )}
     </main>
+  );
+}
+
+/** A blank card, so a first visit shows what is being asked for. */
+function EmptyBoard() {
+  return (
+    <div className="board board-fit grid-cols-5" aria-hidden>
+      {Array.from({ length: 25 }, (_, i) => <div key={i} className="square" />)}
+    </div>
   );
 }
