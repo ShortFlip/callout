@@ -41,24 +41,37 @@ export function discordProfile(user: User | null | undefined): DiscordProfile | 
   };
 }
 
+/** The OAuth errors worth telling apart. Everything else gets the fallback. */
+const OAUTH_MESSAGES = new Map([
+  ['access_denied', 'Discord sign-in was canceled or refused. Try again.'],
+  ['server_error', "Discord sign-in isn't working right now. Try again in a minute."],
+  ['temporarily_unavailable', "Discord sign-in isn't working right now. Try again in a minute."],
+]);
+const OAUTH_FALLBACK = 'Discord sign-in did not finish. Try again.';
+
 /**
  * A failed OAuth round-trip comes back as error params on our own URL (query
  * for the PKCE flow, hash for some provider errors). Supabase ignores them when
  * there is no code, so read them here, strip them so a reload does not repeat
- * the toast, and return the human-readable part.
+ * the toast, and say what happened in our own words.
+ *
+ * Anyone can write a link to this page, so `raw` (what the URL said) is for the
+ * console only and `message` never contains any of it.
  */
-export function takeOAuthError(url: URL): { message: string; cleaned: string } | null {
+export function takeOAuthError(url: URL): { message: string; raw: string; cleaned: string } | null {
   const hash = new URLSearchParams(url.hash.replace(/^#/, ''));
   const read = (key: string) => url.searchParams.get(key) ?? hash.get(key);
   const error = read('error') ?? read('error_code');
   if (!error) return null;
 
-  const message = read('error_description') ?? error;
+  const codes = [...new Set([error, read('error_code')])].filter(Boolean).join(' / ');
+  const description = read('error_description')?.replace(/\+/g, ' ');
+  const raw = description ? `${codes}: ${description}` : codes;
   for (const key of ['error', 'error_code', 'error_description']) {
     url.searchParams.delete(key);
     hash.delete(key);
   }
   const rest = hash.toString();
   url.hash = rest ? `#${rest}` : '';
-  return { message: message.replace(/\+/g, ' '), cleaned: url.toString() };
+  return { message: OAUTH_MESSAGES.get(error) ?? OAUTH_FALLBACK, raw, cleaned: url.toString() };
 }

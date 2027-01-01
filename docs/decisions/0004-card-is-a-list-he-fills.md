@@ -26,6 +26,10 @@
      bottom, with a toast), not the mix, not a library edit (a deleted item's
      square empties; a game change relabels in place).
   5. Pins, Swap and Reshuffle are gone. Save and Host still need a full card.
+  6. Opening another card (New Card, Load Saved, a `?card=` link) over unsaved
+     squares happens at once and offers Undo (`replaceDraft`, 2027-01-01). The
+     offer has no timeout; the first edit to the new card, a refresh or leaving
+     the page ends it.
 - **Code sites:**
   - `src/lib/library/card-draft.ts` (`fillEmptySquares`; `reconcileCardSet`
     and `sameSet` removed)

@@ -67,11 +67,16 @@ async function rowOf(room, seat, roundNumber = 1) {
 const browser = await chromium.launch();
 
 /** One window signed in as a seat, whose network a gate can cut, hang or intercept. */
-async function openWindow(seat, room, address = `/room/${room.join_code}`) {
+async function openWindow(seat, room, address = `/room/${room.join_code}`) { // null: opened, not sent anywhere yet
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const w = { online: true, socketUp: true, hang: false, intercept: null, errors: [] };
   const sockets = new Set();
-  await context.addInitScript((id) => localStorage.setItem('callout:browser_id', id), SEATS[seat].browserId);
+  // Once per window: a page that forgets its player must stay without one.
+  await context.addInitScript((id) => {
+    if (sessionStorage.getItem('gate:seated')) return;
+    sessionStorage.setItem('gate:seated', '1');
+    localStorage.setItem('callout:browser_id', id);
+  }, SEATS[seat].browserId);
   await context.routeWebSocket(/:54399\//, (ws) => {
     if (!w.online || !w.socketUp) return void ws.close();
     ws.connectToServer();
@@ -106,7 +111,7 @@ async function openWindow(seat, room, address = `/room/${room.join_code}`) {
     button: (name) => page.getByRole('button', { name }).first(),
     toasts: () => page.locator('[data-sonner-toast]').allInnerTexts(),
   });
-  await page.goto(`${APP}${address}`);
+  if (address !== null) await page.goto(`${APP}${address}`);
   return w;
 }
 
@@ -299,6 +304,80 @@ const GAMES = {
     await sleep(9000);
     const [h, f] = [await host.store(), await friend.store()];
     gate('host and friend end on the same round', h.round === 2 && f.round === 2, { host: h.round, friend: f.round });
+  },
+
+  // What a link may do to the person who opens it, and leaving a shared PC.
+  async 'links and signing out'() {
+    const stored = (w, key) => w.page.evaluate((k) => localStorage.getItem(k), key);
+
+    const signInError = async () => {
+      const w = await openWindow(0, null, '/?error=x&error_description=Call+555');
+      await until(() => !w.page.url().includes('error'), 45_000);
+      await sleep(1000);
+      gate('a link cannot show its own sign-in error', (await w.toasts()).length === 0 && !w.page.url().includes('555'), await w.toasts());
+      // As if this tab had left for Discord and come back with an error.
+      await w.page.evaluate(() => sessionStorage.setItem('callout:signing-in', '1'));
+      await w.page.goto(`${APP}/?error=access_denied&error_description=Call+555`);
+      const shown = await until(async () => (await w.toasts()).length > 0, 45_000);
+      gate('a real one is told in our words', shown && !(await w.toasts()).join().includes('555'), await w.toasts());
+    };
+
+    const draft = async () => {
+      const [card] = await rest('card_templates?select=id,creator_id&name=eq.Friday%20Squad%20Night');
+      const w = await openWindow(SEATS.findIndex((s) => s.playerId === card.creator_id), null, '/library');
+      const squares = async () => JSON.parse((await stored(w, 'callout:card-draft')) ?? '{}').set?.length ?? 0;
+      await w.button(/^Fill .* Empty/).click({ timeout: 45_000 });
+      await until(async () => (await squares()) > 0);
+      await w.button(/^Remove /).first().click({ timeout: 5000 }).catch(() => {});
+      const before = await stored(w, 'callout:card-draft');
+      await w.page.goto(`${APP}/library?card=${card.id}`);
+      const offered = await until(() => w.button('Undo').isVisible(), 45_000);
+      gate('a card link offers the unsaved card back', offered && (await stored(w, 'callout:card-draft')) !== before);
+      await w.button('Undo').click({ timeout: 2000 });
+      gate('and Undo restores it', await until(async () => (await stored(w, 'callout:card-draft')) === before, 3000));
+    };
+
+    // The mock has no Discord, so this window's login is dressed up as one.
+    const signOut = async () => {
+      const found = await rest('rpc/get_my_player', { method: 'POST', body: JSON.stringify({ p_browser_id: SEATS[3].browserId }) });
+      const player = Array.isArray(found) ? found[0] : found;
+      const w = await openWindow(3, null, null);
+      let linked = true;
+      let signedOutWith = null;
+      await w.page.route(/:54399\/auth\/v1\//, async (route) => {
+        if (route.request().url().includes('/logout')) {
+          signedOutWith = new URL(route.request().url()).searchParams.get('scope');
+          linked = false;
+          return route.continue();
+        }
+        const res = await route.fetch();
+        const body = await res.json();
+        if (linked && body.user) {
+          Object.assign(body.user, { is_anonymous: false, app_metadata: { provider: 'discord' }, user_metadata: { full_name: 'Tester' } });
+        }
+        return route.fulfill({ response: res, json: body });
+      });
+      const answer = (rows) => (route) => route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: rows });
+      await w.page.route(/rpc\/get_login_player/, answer([player]));
+      // The mock hands an unknown browser someone else's player; the real one has none.
+      await w.page.route(/rpc\/get_my_player/, answer([]));
+      await w.page.goto(APP); // signs in; the next load finds the saved login
+      await until(async () => (await w.page.context().cookies()).some((c) => c.name.startsWith('sb-')), 45_000);
+      await w.page.evaluate(() => localStorage.setItem('callout:last_room', JSON.stringify({ code: 'GAME22', name: 'Gate', savedAt: new Date().toISOString() })));
+      await w.page.goto(`${APP}/leaderboard`);
+      await w.button('Edit profile').click({ timeout: 45_000 });
+      await w.button('Sign Out').click({ timeout: 5000 });
+      await w.page.waitForURL(`${APP}/`, { timeout: 45_000 });
+      // The mock then signs in anonymously, as a stranger who is asked for a name.
+      const stranger = await opens(w, w.page.getByRole('dialog'));
+      gate('Sign Out leaves this browser with no player', stranger && !(await w.button('Edit profile').isVisible()));
+      gate('and forgets the player and last room, here only',
+        (await stored(w, 'callout:last_room')) === null && (await stored(w, 'callout:browser_id')) !== player.browser_id && signedOutWith === 'local',
+        { signedOutWith });
+    };
+
+    await Promise.all(Object.entries({ signInError, draft, signOut }).map(([part, play]) =>
+      play().catch((err) => gate(`links and signing out: ${part}`, false, { error: err.message.split('\n')[0] }))));
   },
 
   // JSON columns hold whatever was written to them. One odd row must cost one

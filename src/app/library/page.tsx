@@ -13,7 +13,7 @@ import { LoadError } from '@/components/layout/LoadError';
 import { usePlayer } from '@/hooks/usePlayer';
 import { LibraryError, loadCard } from '@/lib/library/api';
 import { notify } from '@/lib/library/notify';
-import { useLibraryStore } from '@/stores/libraryStore';
+import { useLibraryStore, withdrawUndo } from '@/stores/libraryStore';
 
 /**
  * /library — every bingo item the player has written, and a card built from
@@ -61,6 +61,9 @@ function LibraryPageContent() {
     initFor.current = player.id;
     void init(player.id);
   }, [player, init]);
+
+  // The Undo offer has no timeout, so it must not follow him into a game.
+  useEffect(() => withdrawUndo, []);
 
   // A failed load gets its own state; the skeleton is only for "still loading".
   if (!playerLoading && player && !loaded && loadFailed) {

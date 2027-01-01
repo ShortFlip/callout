@@ -49,11 +49,26 @@ describe('takeOAuthError', () => {
     const r = takeOAuthError(new URL(
       'https://x.test/?card=1&error=access_denied&error_code=403&error_description=The+user+denied',
     ));
-    expect(r).toEqual({ message: 'The user denied', cleaned: 'https://x.test/?card=1' });
+    expect(r).toEqual({
+      message: 'Discord sign-in was canceled or refused. Try again.',
+      raw: 'access_denied / 403: The user denied',
+      cleaned: 'https://x.test/?card=1',
+    });
   });
 
   it('reads a hash error', () => {
     const r = takeOAuthError(new URL('https://x.test/#error=server_error&error_description=Bad%20secret'));
-    expect(r).toEqual({ message: 'Bad secret', cleaned: 'https://x.test/' });
+    expect(r).toMatchObject({ raw: 'server_error: Bad secret', cleaned: 'https://x.test/' });
+  });
+
+  // Anyone can write a link, so nothing in it may reach the screen.
+  it('never puts words from the URL in the message', () => {
+    for (const error of ['access_denied', 'server_error', 'made_up', 'constructor', 'Call 555']) {
+      const url = new URL('https://x.test/');
+      url.search = new URLSearchParams({ error, error_code: 'Call 555', error_description: 'Call 555' }).toString();
+      const message = takeOAuthError(url)?.message;
+      expect(message).toMatch(/^Discord sign-in .+\. Try again( in a minute)?\.$/);
+      expect(message).not.toContain('555');
+    }
   });
 });

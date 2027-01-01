@@ -12,4 +12,8 @@ export const notify = {
   success: (message: string) => toast.success(message, at),
   error: (message: string) => toast.error(message, at),
   info: (message: string) => toast(message, at),
+  /** Stays until Undo, its close button, or `dismiss`. Returns the id `dismiss` takes. */
+  undo: (message: string, onUndo: () => void) =>
+    toast(message, { ...at, duration: Infinity, closeButton: true, action: { label: 'Undo', onClick: onUndo } }),
+  dismiss: (id: string | number) => void toast.dismiss(id),
 };

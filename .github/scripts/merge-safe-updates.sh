@@ -32,19 +32,25 @@ if [ -n "$blocked" ]; then
 fi
 
 prs=$(gh pr list --repo "$REPO" --state open --label automerge --limit 50 \
-  --json number,author,headRefOid,baseRefName \
-  --jq 'sort_by(.number) | .[] | select(.author.login == "app/dependabot" and .baseRefName == "master") | [.number, .headRefOid] | @tsv')
+  --json number,author,headRefOid,headRefName,baseRefName \
+  --jq 'sort_by(.number) | .[] | select(.author.login == "app/dependabot" and .baseRefName == "master") | [.number, .headRefOid, .headRefName] | @tsv')
 
 update_lock=$(mktemp)
 
-while IFS=$'\t' read -r pr sha; do
+while IFS=$'\t' read -r pr sha branch; do
   [ -n "$pr" ] || continue
-  # A re-run updates the same run, so each commit has one row per trigger.
-  runs=$(gh api "repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&per_page=100" \
-    --jq '.workflow_runs[] | select(.name == "Deploy to Cloudflare Workers") | [.status, .conclusion] | @tsv')
+  # A re-run updates the same run, so each commit has one row per trigger. The
+  # update's own runs only: the same commit can sit on another branch or fork.
+  runs=$(BRANCH="$branch" gh api "repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&per_page=100" \
+    --jq '.workflow_runs[] | select(.name == "Deploy to Cloudflare Workers" and .head_repository.full_name == env.REPO and .head_branch == env.BRANCH) | [.status, .conclusion] | @tsv')
   # No run at all is not a pass.
   if [ -z "$runs" ] || grep -qvx $'completed\tsuccess' <<< "$runs"; then
     echo "PR $pr: checks are missing, unfinished or failed; leaving it."
+    # Unfinished ones get another look when they end. One that ended any other
+    # way than well (failed, canceled, held) never will, so a person has to.
+    if grep -qP '^completed\t(?!success$)' <<< "$runs"; then
+      gh pr edit "$pr" --repo "$REPO" --add-assignee "${REPO%%/*}" || true
+    fi
     continue
   fi
   # A hijacked release would pass every check above, so nothing merges until
