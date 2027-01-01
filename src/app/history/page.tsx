@@ -1,25 +1,24 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ArrowLeft } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { loadMyRoomIds } from '@/lib/game/co-players';
+import { freeIndexOf, winCells } from '@/lib/game/win-detection';
 import { readAllPagesIn } from '@/lib/supabase/paging';
 import { usePlayer } from '@/hooks/usePlayer';
 import { BingoBoard } from '@/components/board/BingoBoard';
 import { BoardLegend } from '@/components/board/BoardLegend';
+import { BoardSkeleton } from '@/components/board/BoardSkeleton';
+import { MiniBoard } from '@/components/board/MiniBoard';
+import { BrandLink, MainNav, TopBar } from '@/components/layout/TopBar';
+import { LoadError } from '@/components/layout/LoadError';
 import { PlayerAvatar } from '@/components/ui/PlayerAvatar';
-import { formatPattern } from '@/lib/achievements';
+import { SkeletonRows } from '@/components/ui/skeleton-rows';
 import { cardLegend } from '@/lib/library/legend';
 import { cn } from '@/lib/utils';
 import { placeLabel } from '@/lib/game/place-label';
-import { PILL } from '@/lib/pill';
 import type { SquareItem, CardStyles } from '@/types/card';
-import { SECTION_LABEL } from '@/lib/label';
-import { SkeletonRows } from '@/components/ui/skeleton-rows';
-import { LoadError } from '@/components/layout/LoadError';
 import { formatNightDate } from '@/lib/utils/night-date';
 import { retryRead } from '@/lib/utils/retry';
 import { parseMarks, parseSquares, parseStyles } from '@/lib/card-data';
@@ -30,15 +29,12 @@ interface RoundPlayer {
   playerId: string;
   displayName: string;
   avatarUrl: string | null;
-  marks: number;
-  total: number;
   won: boolean;
   finishPosition: number | null;
   /** What they won with. Unknown for second place before the column existed. */
   winPattern: string | null;
-  /** Only kept for my own row — the snapshot below the round. */
-  card: SquareItem[] | null;
-  markIndices: number[];
+  card: SquareItem[];
+  marks: number[];
 }
 
 interface Round {
@@ -52,13 +48,10 @@ interface Round {
 interface Night {
   roomId: string;
   title: string;
-  templateName: string | null;
   boardSize: number;
   styles: CardStyles;
   date: string;
   rounds: Round[];
-  /** Everyone who played any round of this night. */
-  roster: { playerId: string; displayName: string; avatarUrl: string | null }[];
   winners: string[];
 }
 
@@ -154,13 +147,12 @@ function HistoryPageContent() {
       if (!night) {
         night = {
           roomId: game.room_id,
-          title: game.rooms?.name || game.rooms?.join_code || 'Game night',
-          templateName: template?.name ?? null,
+          // Nights hosted since 2027 have no name of their own, so the card names them.
+          title: game.rooms?.name || template?.name || game.rooms?.join_code || 'Game Night',
           boardSize: template?.board_size ?? 5,
           styles: parseStyles(template?.styles),
           date: game.started_at,
           rounds: [],
-          roster: [],
           winners: [],
         };
         byRoom.set(game.room_id, night);
@@ -169,10 +161,7 @@ function HistoryPageContent() {
       // A night is dated by its first round, not by whichever row arrived first.
       if (game.started_at && game.started_at < night.date) night.date = game.started_at;
 
-      if (!night.roster.some((r) => r.playerId === p.id)) {
-        night.roster.push({ playerId: p.id, displayName: p.display_name, avatarUrl: p.avatar_url });
-      }
-      if (row.won && !night.winners.includes(p.display_name)) {
+      if (row.won && game.status !== 'cancelled' && !night.winners.includes(p.display_name)) {
         night.winners.push(p.display_name);
       }
 
@@ -193,25 +182,24 @@ function HistoryPageContent() {
         playerId: p.id,
         displayName: p.display_name,
         avatarUrl: p.avatar_url,
-        marks: markIndices.length,
-        total: card.length,
         won: row.won,
         finishPosition: row.finish_position,
         winPattern: row.win_pattern ?? ((row.finish_position ?? 1) === 1 ? game.win_pattern : null),
-        card: p.id === myId ? card : null,
-        markIndices,
+        card,
+        marks: markIndices,
       });
     });
 
     const list = [...byRoom.values()];
     list.forEach((night) => {
       night.rounds.sort((a, b) => a.roundNumber - b.roundNumber);
-      // Winners first, then everyone else alphabetically — the eye should go
-      // to the result, not to whatever order the query returned.
+      // Winners first, then me, then everyone else alphabetically — the eye should
+      // go to the result, not to whatever order the query returned.
       night.rounds.forEach((r) =>
         r.players.sort((a, b) => {
           if (a.won !== b.won) return a.won ? -1 : 1;
           if (a.won && b.won) return (a.finishPosition ?? 9) - (b.finishPosition ?? 9);
+          if (a.playerId === myId || b.playerId === myId) return a.playerId === myId ? -1 : 1;
           return a.displayName.localeCompare(b.displayName);
         }),
       );
@@ -234,48 +222,21 @@ function HistoryPageContent() {
   // link (a night not in my list) falls back to the newest rather than nothing.
   const selected = nights.find((n) => n.roomId === selectedId) ?? nights[0] ?? null;
 
-  if (playerLoading || isLoading) {
-    return (
-      <main className="grid h-screen min-h-[720px] grid-cols-[330px_1fr] gap-5 px-10 pt-14 pb-7">
-        <SkeletonRows count={5} label="Loading your nights" className="glass rounded-2xl p-4" rowClassName="h-[60px]" />
-        <div aria-hidden className="glass rounded-2xl" />
-      </main>
-    );
-  }
-
-  // Wide layout (2026-10-05): a master–detail split. The nights list stays on
-  // the left and the open night fills the right, one round at a time, so a
-  // night no longer stacks every round's card down the page. Fixed to the
-  // window height; only the nights list scrolls.
+  const loading = playerLoading || isLoading;
   return (
-    <main className="grid h-screen min-h-[720px] grid-cols-[330px_1fr] gap-5 px-10 pt-14 pb-7">
-      <section className="glass flex min-h-0 flex-col gap-4 rounded-2xl p-4">
-        <div className="space-y-1 px-1">
-          <Link
-            href="/"
-            className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
-            Home
-          </Link>
-          <h1 className="font-display text-3xl font-black">Game History</h1>
-          <p className="text-sm text-muted-foreground">Every night you have played, newest first.</p>
-        </div>
+    <main className={PAGE}>
+      <TopBar left={<BrandLink />} right={<MainNav />} />
 
-        {loadFailed ? (
-          <LoadError title="Couldn't Load Your Nights" onRetry={() => load(player!.id)} />
-        ) : nights.length === 0 ? (
-          <div className="space-y-1 rounded-xl border border-dashed border-border p-8 text-center">
-            <p className="font-display font-bold">No Nights Yet</p>
-            <p className="text-sm text-muted-foreground">Your game nights show up here after the first one.</p>
-          </div>
-        ) : (
-          <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto">
+      <section aria-label="Nights" className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-7">
+        <h1 className="text-[1.75rem] font-semibold text-foreground">History</h1>
+        {loading ? (
+          <SkeletonRows count={5} label="Loading your nights" className="space-y-7" rowClassName="h-[4.25rem]" />
+        ) : nights.length > 0 && (
+          <ul className="grid min-h-0 content-start gap-7 overflow-y-auto">
             {nights.map((night) => (
               <NightButton
                 key={night.roomId}
                 night={night}
-                myId={player!.id}
                 isSelected={selected?.roomId === night.roomId}
                 onSelect={() => setSelectedId(night.roomId)}
               />
@@ -284,13 +245,29 @@ function HistoryPageContent() {
         )}
       </section>
 
-      <section className="glass flex min-h-0 flex-col rounded-2xl p-5">
-        {/* Keyed by night so the round tab resets to Round 1 on every switch. */}
-        {selected && <NightDetail key={selected.roomId} night={selected} myId={player!.id} />}
-      </section>
+      {loading ? (
+        <div className="board-space h-full" aria-hidden><BoardSkeleton className="board-fit" /></div>
+      ) : loadFailed ? (
+        <LoadError title="Couldn't Load Your Nights" onRetry={() => load(player!.id)} className="w-96 place-self-center" />
+      ) : !selected ? (
+        <div className="grid justify-items-center gap-3 self-center text-center">
+          <p className="text-[1.75rem] font-semibold text-foreground">No Nights Yet</p>
+          <p>Your game nights show up here after the first one.</p>
+        </div>
+      ) : (
+        // Keyed by night, so every night opens on its first round and my card.
+        <NightDetail key={selected.roomId} night={selected} myId={player!.id} />
+      )}
     </main>
   );
 }
+
+/**
+ * Nights, the open card, and who played. The card is the only column that
+ * grows; everything beside it takes 41.5rem, which NightDetail subtracts.
+ */
+const PAGE =
+  'fit-screen grid h-screen grid-cols-[15.5rem_minmax(0,1fr)_16rem] grid-rows-[3rem_minmax(0,1fr)] gap-x-10 gap-y-6 overflow-hidden px-10 py-6 text-[1.0625rem] leading-tight text-muted-foreground *:first:col-span-full';
 
 export default function HistoryPage() {
   return (
@@ -300,191 +277,150 @@ export default function HistoryPage() {
   );
 }
 
-function NightButton({
-  night,
-  myId,
-  isSelected,
-  onSelect,
-}: {
-  night: Night;
-  myId: string;
-  isSelected: boolean;
-  onSelect: () => void;
-}) {
-  const iWon = night.rounds.some((r) => r.players.some((p) => p.playerId === myId && p.won));
+/** "Dan Won", "Jess, Dan And Ryann Won", or that nobody did. */
+function nightOutcome(night: Night): string {
+  const names = night.winners;
+  if (names.length > 0) return `${[names.slice(0, -1).join(', '), names.at(-1)].filter(Boolean).join(' And ')} Won`;
+  return night.rounds.some((round) => round.status === 'active') ? 'No Winner Yet' : 'No Winner';
+}
 
+function NightButton({ night, isSelected, onSelect }: { night: Night; isSelected: boolean; onSelect: () => void }) {
   return (
     <li data-night={night.roomId}>
       <button
         type="button"
         onClick={onSelect}
         aria-current={isSelected ? 'true' : undefined}
-        className={cn(
-          'w-full space-y-0.5 rounded-xl border px-3 py-2.5 text-left transition-colors duration-150',
-          isSelected
-            ? 'border-primary bg-primary/10'
-            : cn('bg-card hover:bg-muted/40', iWon ? 'border-accent/40' : 'border-border'),
-        )}
+        className="group grid w-full cursor-pointer gap-1.5 rounded-md text-left outline-none active:opacity-80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
-        <p className="truncate text-sm font-medium">
+        <b
+          title={night.title}
+          className={cn('truncate pb-0.5 text-[1.375rem] font-semibold transition-colors duration-150 group-hover:text-foreground', isSelected && 'text-foreground')}
+        >
           {night.title}
-          {night.templateName && <span className="font-normal text-muted-foreground"> · {night.templateName}</span>}
-        </p>
-        <p className="truncate text-[13px] text-muted-foreground">
-          {night.date && formatNightDate(night.date)}
-          {' · '}
-          <span className="tabular-nums">{night.rounds.length}</span>
-          {night.rounds.length === 1 ? ' round' : ' rounds'}
-          {' · '}
-          {night.winners.length > 0 ? night.winners.join(', ') : 'No winner'}
-        </p>
+        </b>
+        <span>{night.date && formatNightDate(night.date)}</span>
+        <span className={cn(isSelected && 'text-primary')}>{nightOutcome(night)}</span>
       </button>
     </li>
   );
 }
 
-/** What a round's tab says: who won it, or why nobody did. */
+const firstPlace = (round: Round) =>
+  round.status === 'cancelled' ? undefined : round.players.find((p) => p.won && (p.finishPosition ?? 1) === 1);
+
+/** Who won the round, or why nobody did. */
 function roundOutcome(round: Round): string {
   if (round.status === 'cancelled') return 'No Winner';
-  const first = round.players.find((p) => p.won && (p.finishPosition ?? 1) === 1);
-  return first ? first.displayName : 'Unfinished';
+  const first = firstPlace(round);
+  return first ? `${first.displayName} Won` : 'Unfinished';
 }
 
 function NightDetail({ night, myId }: { night: Night; myId: string }) {
   const [roundIndex, setRoundIndex] = useState(0);
+  const [shownId, setShownId] = useState(myId);
   const round = night.rounds[roundIndex] ?? night.rounds[0];
+  // A friend who sat this round out has no card in it, so mine stands in.
+  const shown = round.players.find((p) => p.playerId === shownId) ?? round.players.find((p) => p.playerId === myId) ?? round.players[0];
+  const games = cardLegend(night.styles.legend, shown.card);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h2 className="truncate font-display text-2xl font-bold">{night.title}</h2>
-          <p className="truncate text-[13px] text-muted-foreground">
-            {[night.templateName, night.date && formatNightDate(night.date), `${night.roster.length} players`]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
-        </div>
-        <div className="flex shrink-0 -space-x-2">
-          {night.roster.slice(0, 6).map((r) => (
-            <PlayerAvatar
-              key={r.playerId}
-              playerId={r.playerId}
-              displayName={r.displayName}
-              avatarUrl={r.avatarUrl}
-              size="sm"
-              className="ring-2 ring-card"
+    <>
+      <section aria-label={`${shown.displayName}'s card`} className="grid min-h-0 grid-rows-[minmax(0,min(38.5rem,100vw-41.5rem))_1.5rem] content-start gap-4">
+        <div className="board-space">
+          <div className="board-fit">
+            <BingoBoard
+              items={shown.card}
+              boardSize={night.boardSize}
+              styles={night.styles}
+              markedIndices={new Set(shown.marks)}
+              winLine={lineOf(shown, round, night)}
+              theirs={shown.playerId !== myId}
             />
-          ))}
+          </div>
         </div>
-      </div>
+        <BoardLegend games={games} className="justify-center" />
+      </section>
 
-      <div role="tablist" aria-label="Rounds" className="flex gap-1 overflow-x-auto border-b border-border">
-        {night.rounds.map((r, i) => (
-          <button
-            key={r.gameId}
-            type="button"
-            role="tab"
-            aria-selected={i === roundIndex}
-            onClick={() => setRoundIndex(i)}
-            className={cn(
-              '-mb-px shrink-0 rounded-t-md border border-b-0 px-3.5 py-2 text-sm font-semibold transition-colors duration-150',
-              i === roundIndex
-                ? 'border-border bg-muted/50 text-foreground'
-                : 'border-transparent text-muted-foreground hover:text-foreground',
-            )}
-          >
-            Round <span className="tabular-nums">{r.roundNumber}</span> · {roundOutcome(r)}
-          </button>
-        ))}
-      </div>
+      <section aria-label="Round" className="grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] gap-5">
+        <div className="flex min-w-0 items-baseline justify-between gap-4">
+          <h2 className="shrink-0 text-[1.75rem] font-semibold text-foreground">Round {round.roundNumber}</h2>
+          <span className="truncate" title={roundOutcome(round)}>{roundOutcome(round)}</span>
+        </div>
 
-      {round && <RoundPanel round={round} night={night} myId={myId} />}
-    </div>
-  );
-}
-
-function RoundPanel({ round, night, myId }: { round: Round; night: Night; myId: string }) {
-  // A round the host abandoned by starting the next one. It counts for nobody.
-  const cancelled = round.status === 'cancelled';
-  const me = round.players.find((p) => p.playerId === myId);
-
-  return (
-    <div role="tabpanel" className={cn('flex min-h-0 flex-1 flex-col gap-3', cancelled && 'opacity-60')}>
-      {/* Podium strip: everyone on one line, winners first in gold. It replaced
-          a row per player that pushed the card below the fold. */}
-      <ul className="flex flex-wrap items-center gap-2">
-        {round.players.map((p) => {
-          const placed = p.won && !cancelled;
-          return (
-            <li
-              key={p.rowId}
-              className={cn(
-                'flex items-center gap-2 rounded-full border py-1 pr-3 pl-1 text-sm',
-                placed ? 'border-gold/60' : 'border-border',
-              )}
-              style={placed ? { backgroundColor: 'color-mix(in oklab, var(--gold) 10%, transparent)' } : undefined}
-            >
-              <PlayerAvatar playerId={p.playerId} displayName={p.displayName} avatarUrl={p.avatarUrl} size="xs" />
-              <span className={cn(p.playerId === myId && 'font-semibold')}>{p.displayName}</span>
-              {placed && (
-                <span
-                  className={PILL}
-                  style={{
-                    color: 'var(--gold)',
-                    backgroundColor: 'color-mix(in oklab, var(--gold) 18%, transparent)',
-                  }}
+        {night.rounds.length > 1 ? (
+          // One square a round, filled in the winner's color, the way the leaderboard counts games.
+          <div role="group" aria-label="Rounds" className="flex flex-wrap gap-0.5 overflow-hidden rounded-lg">
+            {night.rounds.map((r, i) => {
+              const winner = firstPlace(r);
+              return (
+                <button
+                  key={r.gameId}
+                  type="button"
+                  aria-label={`Round ${r.roundNumber}, ${roundOutcome(r)}`}
+                  aria-pressed={i === roundIndex}
+                  onClick={() => setRoundIndex(i)}
+                  className={cn(
+                    'size-10 cursor-pointer text-lg font-semibold tabular-nums outline-none transition-opacity duration-150 hover:opacity-80 focus-visible:shadow-[inset_0_0_0_2px_currentColor]',
+                    !winner ? 'bg-card' : winner.playerId === myId ? 'bg-primary text-ink' : 'bg-theirs text-ink',
+                    i === roundIndex && 'shadow-[inset_0_0_0_3px_currentColor]',
+                  )}
                 >
-                  {placeLabel(p.finishPosition ?? 1)}
-                </span>
-              )}
-              {placed && p.winPattern && (
-                <span className="text-[13px] text-muted-foreground">{formatPattern(p.winPattern)}</span>
-              )}
-              <span className="tabular-nums text-[13px] text-muted-foreground">
-                {p.marks}/{p.total}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+                  {r.roundNumber}
+                </button>
+              );
+            })}
+          </div>
+        ) : <span />}
 
-      {me?.card && me.card.length > 0 && <CardSnapshot entry={me} night={night} />}
-    </div>
+        <ul className="grid min-h-0 content-start gap-4 overflow-y-auto">
+          {round.players.map((p) => {
+            const line = lineOf(p, round, night);
+            return (
+            <li key={p.rowId}>
+              <button
+                type="button"
+                aria-pressed={p === shown}
+                aria-label={`Show ${p.displayName}'s card`}
+                onClick={() => setShownId(p.playerId)}
+                className="group flex w-full min-w-0 cursor-pointer items-center gap-4 rounded-lg text-left outline-none active:opacity-80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              >
+                <MiniBoard
+                  card={p.card}
+                  marks={p.marks}
+                  boardSize={night.boardSize}
+                  freeSpace
+                  winLine={line && [...line]}
+                  mine={p.playerId === myId}
+                  className={round.players.length > 4 ? 'w-20' : 'w-[6.5rem]'}
+                />
+                <span className="grid min-w-0 gap-2.5">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <PlayerAvatar playerId={p.playerId} displayName={p.displayName} avatarUrl={p.avatarUrl} size="xs" />
+                    <b
+                      title={p.displayName}
+                      className={cn('truncate pb-0.5 text-[1.375rem] font-semibold transition-colors duration-150 group-hover:text-foreground', p === shown && 'text-foreground')}
+                    >
+                      {p.displayName}
+                    </b>
+                  </span>
+                  <span className="tabular-nums">
+                    {p.marks.length}/{p.card.length}
+                    {p.won && round.status !== 'cancelled' && `, ${placeLabel(p.finishPosition ?? 1)} Place`}
+                  </span>
+                </span>
+              </button>
+            </li>
+            );
+          })}
+        </ul>
+      </section>
+    </>
   );
 }
 
-/**
- * Read-only BingoBoard showing the player's card with their marks overlaid.
- * card_data from the DB already has FREE flagged at the square where it landed.
- */
-function CardSnapshot({ entry, night }: { entry: RoundPlayer; night: Night }) {
-  const raw = entry.card ?? [];
-  const markedIndices = new Set(entry.markIndices);
-  // The same key the game screen shows above the hero board: only the games
-  // with a square on this card. A legacy card has none, and keeps the plain label.
-  const games = cardLegend(night.styles.legend, raw);
-
-  return (
-    // The board is as tall as the pane allows, capped at 480px: the ruling
-    // (2026-09-24) that keeps the hero board's ~92px squares so words fit
-    // whole. At 1280×800 the pane leaves it the full 480.
-    <div className="mx-auto flex min-h-0 w-full flex-1 flex-col items-center">
-      <div className="flex h-full max-h-[512px] min-h-0 flex-col" style={{ aspectRatio: '480 / 512' }}>
-        <div className="mb-2 flex items-center justify-between gap-3">
-          <p className={SECTION_LABEL}>Your Card</p>
-          {games.length > 0 && <BoardLegend games={games} />}
-        </div>
-        {/* pointer-events-none prevents interaction with the snapshot */}
-        <div className="pointer-events-none">
-          <BingoBoard
-            items={raw}
-            boardSize={night.boardSize}
-            styles={night.styles}
-            markedIndices={markedIndices}
-          />
-        </div>
-      </div>
-    </div>
-  );
+/** The line to light on a winning card. card_data has FREE flagged where it landed. */
+function lineOf(p: RoundPlayer, round: Round, night: Night): Set<number> | undefined {
+  if (!p.won || round.status === 'cancelled') return undefined;
+  return winCells(new Set(p.marks), night.boardSize, freeIndexOf(p.card), p.winPattern ?? 'row');
 }

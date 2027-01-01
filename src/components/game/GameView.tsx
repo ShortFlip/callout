@@ -20,7 +20,7 @@ import { usePlayer } from '@/hooks/usePlayer';
 import { useDevState } from '@/lib/dev-state';
 import { cardLegend, squareGame } from '@/lib/library/legend';
 import { gamesOnCards, type SwapPlan, type SwapReplacements } from '@/lib/game/swap-games';
-import { bestLine, bestLineLabel, freeIndexOf, winCells } from '@/lib/game/win-detection';
+import { bestLine, bestLineLabel, freeIndexOf, winCells, winLabel } from '@/lib/game/win-detection';
 import { GAME_COLUMNS, GAME_FRAME } from '@/lib/game/frame';
 import { BTN_MAIN } from '@/lib/main-button';
 import { copyLink } from '@/lib/utils/copy-link';
@@ -29,16 +29,6 @@ import { cn } from '@/lib/utils';
 import { placeLabel } from '@/lib/game/place-label';
 import type { Room } from '@/types/game';
 import type { PresencePlayer } from '@/hooks/useRealtimeRoom';
-
-/** Fallback line names, for when the winner's marks have not reached us. */
-const PATTERN_NAMES: Record<string, string> = {
-  row: 'Row',
-  column: 'Column',
-  diagonal: 'Diagonal',
-  four_corners: 'Four Corners',
-  blackout: 'Blackout',
-  custom: 'Custom Pattern',
-};
 
 interface GameViewProps {
   room: Room;
@@ -204,28 +194,13 @@ export function GameView({
   );
   const myPlacing = winnerById.get(currentPlayerId)?.position ?? null;
 
-  /**
-   * The banner says which line the first winner completed, not merely which
-   * pattern they claimed: `Column 2` beats `Column`. That needs their marks,
-   * which we have for anyone in the rail (and for ourselves). When the marks
-   * have not landed yet, the claimed pattern is the honest fallback.
-   */
+  // Each player's FREE can sit somewhere different, so the winner's own card is read.
   const patternLabel = useMemo(() => {
     const first = winners[0];
     if (!first) return '';
-    const isMe = first.playerId === currentPlayerId;
-    const winnerEntry = isMe ? undefined : rail.find((o) => o.playerId === first.playerId);
-    const winnerMarks = isMe ? marks : winnerEntry?.marks;
-    // Each player's FREE can sit somewhere different, so read the winner's card.
-    const winnerCard = isMe ? card : winnerEntry?.card;
-    if (winnerMarks && winnerMarks.length > 0) {
-      const line = bestLine(new Set(winnerMarks), size, free ? freeIndexOf(winnerCard) : null);
-      if (line && line.remaining === 0) {
-        return line.kind === 'diagonal' ? 'Diagonal'
-          : `${line.kind === 'row' ? 'Row' : 'Column'} ${line.index + 1}`;
-      }
-    }
-    return PATTERN_NAMES[first.pattern] ?? 'Bingo';
+    const theirs = rail.find((o) => o.playerId === first.playerId);
+    const [winnerMarks, winnerCard] = first.playerId === currentPlayerId ? [marks, card] : [theirs?.marks ?? [], theirs?.card];
+    return winLabel(winnerMarks, size, free ? freeIndexOf(winnerCard) : null, first.pattern);
   }, [winners, currentPlayerId, marks, card, rail, size, free]);
 
   // The legend names only the games on my board. A legacy card has no legend,

@@ -134,8 +134,8 @@ requirements, not polish.
 **Status: rebuilt 2027-01-01.** Ten rounds of mocks with Ryann replaced the 2026-09
 look (neon glow, glass panels, six themes). Why, and what it replaced:
 `docs/decisions/0013-two-colors-solid-squares.md`. Sign-in, Home, the Lobby and the
-round are built this way; Game Over, History, Leaderboard and the Library still wear
-their old layouts in the new colors and come next. Anything not covered here gets
+round are built this way, and so are Game Over, History and the Leaderboard; the
+Library still wears its old layout in the new colors and comes next. Anything not covered here gets
 asked about, not filled in with a framework default.
 
 ### The idea
@@ -214,6 +214,15 @@ Corners are soft and few: cards 10, buttons 8. Spacing stays on the 4px scale.
   right (and the caller's tools in Traditional). Friends never sit on both sides.
 - **A friend wins:** their card, with its words, beside mine. Everyone else on the right.
 - **I win:** my card stays in the middle and New Round becomes the main button.
+- **Game Over:** the winner's band ("You Won Round 2!"), the winner's card with its
+  words, then everyone else's marks with picture, name and score. Nobody won: the
+  words Game Over, and my card leads.
+- **History:** nights on the left, one card full size, and everyone's small cards on
+  the right; clicking a small card opens it. A night with several rounds gets one
+  numbered square a round, filled in the winner's color.
+- **Leaderboard:** one row a player and one square a game, filled for a win. Every
+  row shares one scale, and past 40 games the squares run together as a bar.
+- The icon of the page you are on is in your color.
 
 ### The bingo moment
 
@@ -236,7 +245,7 @@ starts. Everything respects reduced motion.
 - **Room names are gone (2027-01-01).** A room name beside a card name read as two
   names for one night. Hosting no longer asks; old nights keep theirs in History.
 - **Game Over links to tonight's history (2026-09-24).** Everyone gets a Tonight's
-  Results button. It opens `/history?night=<room id>` with that night expanded.
+  Results button. It opens `/history?night=<room id>` with that night selected.
 - **History card snapshot (2026-09-24).** 480px wide so every word fits whole; it must
   not shrink back to a thumbnail.
 - **Game palette (2026-09-24), Library only.** Sky, cyan, rose, orange and pink, stored

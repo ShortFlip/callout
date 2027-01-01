@@ -12,19 +12,21 @@ interface MiniBoardProps {
   freeSpace: boolean;
   /** The line that won, drawn full while the other marks step back. */
   winLine?: number[];
+  /** My own card, in my color. */
+  mine?: boolean;
   className?: string;
 }
 
 /**
- * Someone else's whole board at a glance, with no words on it: the rail's job
+ * A whole board at a glance, with no words on it: the rail's job
  * is "who is close", answered in the second someone looks over.
  */
-export function MiniBoard({ card, marks, boardSize, freeSpace, winLine, className }: MiniBoardProps) {
+export function MiniBoard({ card, marks, boardSize, freeSpace, winLine, mine = false, className }: MiniBoardProps) {
   const marked = new Set(marks);
   const line = winLine && new Set(winLine);
   return (
     <div
-      className={cn('board is-theirs shrink-0', line && 'is-won', className)}
+      className={cn('board shrink-0', !mine && 'is-theirs', line && 'is-won', className)}
       style={{ gridTemplateColumns: `repeat(${boardSize}, minmax(0, 1fr))` }}
       aria-hidden
     >
