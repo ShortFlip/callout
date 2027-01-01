@@ -28,6 +28,7 @@ export interface PresencePlayer {
 export type ConnectionState = 'connecting' | 'live' | 'reconnecting';
 
 interface ItemCalledPayload {
+  gameId?: string;
   callsMade: number;
 }
 
@@ -90,6 +91,9 @@ export function useRealtimeRoom(
   // rooms.status as the page last rendered it. The catch-up read below runs
   // only while it is 'playing': no boards in the lobby, none after the night.
   roomStatus?: string,
+  // Fired when the room may have changed hands: host_changed, any rooms UPDATE,
+  // and every SUBSCRIBED. RoomClient rereads who is hosting. Ref'd likewise.
+  onHostChanged?: () => void,
 ) {
   const [presentPlayers, setPresentPlayers] = useState<PresencePlayer[]>([]);
   const [connection, setConnection] = useState<ConnectionState>('connecting');
@@ -97,6 +101,7 @@ export function useRealtimeRoom(
   const onRoomClosedRef = useRef(onRoomClosed);
   const onRoundChangedRef = useRef(onRoundChanged);
   const onStyleChangedRef = useRef(onStyleChanged);
+  const onHostChangedRef = useRef(onHostChanged);
   // Survives resubscribes on purpose: the whole point is to outlive the channel
   // that failed to send.
   const pendingRef = useRef<PendingBroadcast[]>([]);
@@ -120,6 +125,9 @@ export function useRealtimeRoom(
   useEffect(() => {
     onStyleChangedRef.current = onStyleChanged;
   }, [onStyleChanged]);
+  useEffect(() => {
+    onHostChangedRef.current = onHostChanged;
+  }, [onHostChanged]);
   // The status the page rendered, readable from inside the channel callbacks
   // without resubscribing when it changes.
   const roomStatusRef = useRef(roomStatus);
@@ -143,6 +151,23 @@ export function useRealtimeRoom(
     const dropChannel = createChannelDropper<RealtimeChannel>((ch) => supabase.removeChannel(ch));
 
     /**
+     * Has the night moved past a round start that never went out? A friend may
+     * have taken over and started the next round while this tab was away. An
+     * unreadable answer sends it: receivers ignore a round older than theirs.
+     */
+    async function isReplaced(start: PendingBroadcast): Promise<boolean> {
+      const { data, error } = await supabase
+        .from('games')
+        .select('id')
+        .eq('room_id', roomId)
+        .order('started_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) console.error('Failed to check a queued round start:', error);
+      return !!data && data.id !== start.payload.gameId;
+    }
+
+    /**
      * Send everything that failed while we were down, oldest first. Stops at
      * the first failure so order is kept and the rest wait for the next
      * SUBSCRIBED. Anything for a round we have since left is dropped — a
@@ -152,7 +177,7 @@ export function useRealtimeRoom(
     async function flushPending(channel: RealtimeChannel) {
       while (pendingRef.current.length > 0 && !cancelled) {
         const next = pendingRef.current[0];
-        if (!shouldFlushPending(next, useGameStore.getState())) {
+        if (!shouldFlushPending(next, useGameStore.getState()) || (next.event === 'game_started' && await isReplaced(next))) {
           pendingRef.current = pendingRef.current.filter((p) => p !== next);
           continue;
         }
@@ -249,6 +274,11 @@ export function useRealtimeRoom(
         })
 
         .on('broadcast', { event: 'item_called' }, ({ payload }: { payload: ItemCalledPayload }) => {
+          const store = useGameStore.getState();
+          if (payload.gameId && payload.gameId !== store.gameId) return;
+          // Never rewind: a call queued through a drop can arrive after a
+          // stand-in has called further.
+          if (typeof payload.callsMade !== 'number' || payload.callsMade <= store.calledCount) return;
           setCalledCount(payload.callsMade);
         })
 
@@ -308,6 +338,12 @@ export function useRealtimeRoom(
           if (typeof payload.stylePreset === 'string') onStyleChangedRef.current?.(payload.stylePreset);
         })
 
+        // Someone took the room over, or the host took it back. No payload to
+        // trust: the listener rereads the room.
+        .on('broadcast', { event: 'host_changed' }, () => {
+          onHostChangedRef.current?.();
+        })
+
         // Host ended the game night — rooms.status is now 'finished' in the DB,
         // so clients re-render the server component to reach the GameOver screen.
         .on('broadcast', { event: 'room_closed' }, () => {
@@ -326,6 +362,8 @@ export function useRealtimeRoom(
           'postgres_changes',
           { event: 'UPDATE', schema: 'public', table: 'rooms', filter: `id=eq.${roomId}` },
           ({ new: row }: { new: { status?: string; settings?: { stylePreset?: unknown } } }) => {
+            // Any room change may be a handover whose broadcast we missed.
+            onHostChangedRef.current?.();
             // A Style switch this tab's broadcast missed. Idempotent: RoomClient
             // ignores a preset it already shows.
             const stylePreset = row?.settings?.stylePreset;
@@ -375,6 +413,8 @@ export function useRealtimeRoom(
           if (status === 'SUBSCRIBED') {
             attempt = 0; // a good connection clears the backoff ladder
             setConnection('live');
+            // A handover while we were down was announced to nobody here.
+            onHostChangedRef.current?.();
             await channel.track({
               playerId: self.id,
               displayName: self.display_name,
@@ -395,7 +435,7 @@ export function useRealtimeRoom(
             // reloading the old round's boards would leave us marking a dead row.
             const { data: latest, error: latestError } = await supabase
               .from('games')
-              .select('id')
+              .select('id, calls_made')
               .eq('room_id', roomId)
               .order('started_at', { ascending: false })
               .limit(1)
@@ -406,6 +446,9 @@ export function useRealtimeRoom(
               onRoundChangedRef.current?.();
               return;
             }
+            // Calls made while we were down, so a returning host carries on
+            // from the last one.
+            if (latest && latest.calls_made > useGameStore.getState().calledCount) setCalledCount(latest.calls_made);
             // includeMyCard: a cards_swapped broadcast sent while we were
             // down only lives in card_data now.
             await loadGamePlayers(supabase, gameId, self.id, { includeMyCard: true });

@@ -83,7 +83,8 @@ The DEV harness in `src/lib/dev-state.ts` works on any in-game room:
   constraints as `23505`. Not supported: `or=` filters and embed-level
   order/limit (a request using them gets a clear 400).
 - **RPC**: `generate_claim_code`, `get_my_player` (where `MOCK_ADOPT` now
-  applies), `get_login_player`, `request_access` (always yes) and `room_exists`.
+  applies), `get_login_player`, `request_access` (always yes), `room_exists`
+  and `take_host`.
 - **Signed out**: a read with only the public key comes back empty, as on the
   live project. The friends list itself is not enforced here; it is tested in
   `src/lib/supabase/__tests__/friends-only.test.ts`.

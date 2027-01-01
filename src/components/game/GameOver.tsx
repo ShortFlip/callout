@@ -9,12 +9,16 @@ import { PlayerAvatar } from '@/components/ui/PlayerAvatar';
 import { useGameStore, type GameWinner } from '@/stores/gameStore';
 import type { Room } from '@/types/game';
 import type { PresencePlayer } from '@/hooks/useRealtimeRoom';
+import { TakeHost, type HostOffer } from './TakeHost';
 import { SECTION_LABEL } from '@/lib/label';
 
 interface GameOverProps {
   room: Room;
   currentPlayerId: string;
   presentPlayers: PresencePlayer[];
+  /** Who runs the room now: the original host, or a friend standing in. */
+  hostId: string;
+  hostOffer: HostOffer | null;
   onNewRound?: () => Promise<void>;
   /** Play Again's request is in flight: the button spins and says Starting…. */
   isStarting?: boolean;
@@ -23,13 +27,13 @@ interface GameOverProps {
   finishedRound?: { roundNumber: number; winners: GameWinner[] } | null;
 }
 
-export function GameOver({ room, currentPlayerId, presentPlayers, onNewRound, isStarting = false, finishedRound }: GameOverProps) {
+export function GameOver({ room, currentPlayerId, presentPlayers, hostId, hostOffer, onNewRound, isStarting = false, finishedRound }: GameOverProps) {
   const router = useRouter();
   const store = useGameStore();
   const fromStore = store.roundNumber > 0;
   const roundNumber = fromStore ? store.roundNumber : finishedRound?.roundNumber;
   const winners = fromStore ? store.winners : finishedRound?.winners ?? [];
-  const isHost = currentPlayerId === room.host_id;
+  const isHost = currentPlayerId === hostId;
   const winner = winners[0];
 
   // Find the winner's presence info for their avatar
@@ -95,7 +99,8 @@ export function GameOver({ room, currentPlayerId, presentPlayers, onNewRound, is
               {isStarting ? 'Starting…' : 'Play Again'}
             </Button>
           )}
-          {!isHost && (
+          {!isHost && hostOffer && <TakeHost offer={hostOffer} layout="stack" />}
+          {!isHost && !hostOffer && (
             <p className="text-sm text-muted-foreground">Waiting for the host to start a new game…</p>
           )}
           {/* Everyone gets this, not just the host: the night is over, so the

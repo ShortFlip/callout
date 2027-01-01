@@ -59,6 +59,7 @@ const FKS = [
   { name: 'library_item_tags_tag_id_fkey', from: 'library_item_tags', col: 'tag_id', to: 'tags' },
   { name: 'library_items_game_tag_id_fkey', from: 'library_items', col: 'game_tag_id', to: 'tags' },
   { name: 'library_items_owner_id_fkey', from: 'library_items', col: 'owner_id', to: 'players' },
+  { name: 'rooms_acting_host_id_fkey', from: 'rooms', col: 'acting_host_id', to: 'players' },
   { name: 'rooms_host_id_fkey', from: 'rooms', col: 'host_id', to: 'players' },
   { name: 'rooms_template_id_fkey', from: 'rooms', col: 'template_id', to: 'card_templates' },
   { name: 'tags_owner_id_fkey', from: 'tags', col: 'owner_id', to: 'players' },
@@ -87,7 +88,7 @@ function defaults(table) {
     case 'card_templates':
       return { id, items: [], styles: {}, mix: null, shuffle_mode: 'full', free_space: true, is_public: false, saved: true, created_at: now };
     case 'rooms':
-      return { id, name: null, status: 'waiting', settings: {}, template_id: null, created_at: now };
+      return { id, name: null, acting_host_id: null, status: 'waiting', settings: {}, template_id: null, created_at: now };
     case 'games':
       return { id, call_list: [], calls_made: 0, status: 'active', win_pattern: null, started_at: now, ended_at: null };
     case 'game_players':
@@ -217,6 +218,9 @@ function sessionFor(user) {
     user,
   };
 }
+
+/** Anonymous login -> the fixture player it opened as; the real database has auth_id for this. */
+const sessionPlayers = new Map();
 
 function userFromAuthHeader(req) {
   const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
@@ -573,6 +577,8 @@ async function handleRest(req, res, url) {
     // SECURITY DEFINER in the real migration: these two see every column.
     if (fn === 'get_my_player') {
       const row = adoptedPlayer(String(args.p_browser_id ?? ''));
+      const caller = userFromAuthHeader(req)?.id;
+      if (row && caller) sessionPlayers.set(caller, row.id);
       return respondRows(req, res, 200, 'players', { rows: row ? [{ ...row }] : [], total: row ? 1 : 0, offset: 0 }, parsePrefer(req), false);
     }
     if (fn === 'get_login_player') {
@@ -584,6 +590,20 @@ async function handleRest(req, res, url) {
     // are tested in src/lib/supabase/__tests__/friends-only.test.ts.
     if (fn === 'request_access') return send(req, res, 200, true);
     if (fn === 'room_exists') return send(req, res, 200, db.rooms.some((r) => r.join_code === args.p_code));
+    // Same answers as migration 20270101000000, tested in host-takeover.test.ts.
+    if (fn === 'take_host') {
+      const uid = userFromAuthHeader(req)?.id;
+      const me = uid && (sessionPlayers.get(uid) ?? db.players.find((p) => p.auth_id === uid)?.id);
+      if (!me) throw new PgError(403, '42501', 'Friends only');
+      const room = db.rooms.find((r) => r.id === args.p_room_id);
+      if (!room) return send(req, res, 200, null);
+      const holder = room.acting_host_id ?? room.host_id;
+      if (holder !== args.p_expected_host || holder === me) return send(req, res, 200, holder);
+      const old = structuredClone(room);
+      room.acting_host_id = me === room.host_id ? null : me;
+      emitChange('rooms', 'UPDATE', room, old);
+      return send(req, res, 200, me);
+    }
     throw new PgError(404, 'PGRST202', `Could not find the function public.${fn} in the schema cache`);
   }
 

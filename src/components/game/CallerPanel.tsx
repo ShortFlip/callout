@@ -11,10 +11,12 @@ import { SECTION_LABEL } from '@/lib/label';
 
 interface CallerPanelProps {
   gameId: string;
+  /** False when a friend took the room over and this tab had not heard. */
+  confirmHost: () => Promise<boolean>;
   onCallNext: (callsMade: number) => Promise<void>;
 }
 
-export function CallerPanel({ gameId, onCallNext }: CallerPanelProps) {
+export function CallerPanel({ gameId, confirmHost, onCallNext }: CallerPanelProps) {
   const { callList, calledCount, templateItems } = useGameStore();
   const [isCalling, setIsCalling] = useState(false);
 
@@ -31,16 +33,27 @@ export function CallerPanel({ gameId, onCallNext }: CallerPanelProps) {
     if (allCalled || isCalling) return;
     setIsCalling(true);
     try {
+      if (!(await confirmHost())) return;
       const newCount = calledCount + 1;
 
       // Persist the new call count to the DB so late joiners can catch up
       const supabase = createClient();
-      const { error } = await supabase
+      const { data: moved, error } = await supabase
         .from('games')
         .update({ calls_made: newCount })
-        .eq('id', gameId);
+        .eq('id', gameId)
+        // Only ever forward: whoever hosted before may have called further.
+        .lt('calls_made', newCount)
+        .select('id');
 
       if (error) throw error;
+      if (moved.length === 0) {
+        const { data: game, error: readError } = await supabase.from('games').select('calls_made').eq('id', gameId).single();
+        if (readError) throw readError;
+        useGameStore.getState().setCalledCount(game.calls_made);
+        toast.info('Caught up with the calls so far. Call again for the next one.');
+        return;
+      }
 
       await onCallNext(newCount);
     } catch (err) {

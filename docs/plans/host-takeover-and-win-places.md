@@ -1,6 +1,6 @@
 # Plan: host takeover (#98), then honest win places (#95)
 
-**Status:** waiting for Ryann's go (written 2027-01-01). Two PRs, one at a time.
+**Status:** approved 2027-01-01. PR 1 is built and waits for its migration; PR 2 is not started. Two PRs, one at a time.
 A look pass follows as its own piece of work. Discord ideas stay parked; #97 stays open.
 
 ## Decided with Ryann (2027-01-01)

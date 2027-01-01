@@ -378,3 +378,10 @@ One line each, dated, so they are not relitigated.
   corners; before, the colour showed only between squares and the outer row
   "looked truncated". Styles cut to four: Default, Classic, Neon, Slate
   (Ocean, Sunset, Forest and Retro removed).
+- **Host takeover (2027-01-01).** When the host has been gone a minute, the header
+  shows "Ryann Dropped Out" and a filled Take Over button where the host's own
+  buttons sit; the lobby and Game Over use the host button's place. A returning
+  host gets a quieter Take Back. A violet Host pill marks who is hosting, beside
+  the name on my board and beside the score in the rail. Rejected: a strip under
+  the header (it pushes the board off a 1280x800 window) and a "You're Hosting
+  For Ryann" line (it squashes the buttons).

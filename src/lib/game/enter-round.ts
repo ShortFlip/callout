@@ -35,10 +35,14 @@ export async function enterRound(
     winPatterns: parseWinPatterns(message.winPatterns),
     cardStyles: parseStyles(message.cardStyles),
   };
-  const { gameId, initGame, setMyCard } = useGameStore.getState();
+  const { gameId, roundNumber, initGame, setMyCard } = useGameStore.getState();
   // Already on this round: the host's own echo, a DB bootstrap that beat the
   // broadcast, or a queued copy. Re-initialising would wipe our marks.
   if (gameId === payload.gameId) return;
+  // A start that waited out its sender's drop while a stand-in moved the night
+  // on. Following it would pull everyone off the live round and leave empty
+  // boards to be saved over the old one.
+  if (gameId && payload.roundNumber < roundNumber) return;
   // False once the round moves on, or the room is left (which empties the store).
   const stillHere = () => useGameStore.getState().gameId === payload.gameId;
 
