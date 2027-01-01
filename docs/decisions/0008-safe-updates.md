@@ -20,6 +20,13 @@
      fail the same way. A crash of the check itself does not either.
   5. Any of those opens an issue labelled `deploy-failed`, assigned to the
      owner. While one is open, no update merges.
+  6. No update merges until every npm package it brings in has been public for
+     7 days (`check-package-ages.mjs`), security updates included. An age that
+     can't be worked out holds the update and assigns it to the owner.
+  7. The Cloudflare token is a secret of the `production` environment, which
+     only `master` may use, and only the `deploy` and `rollback` jobs name it.
+     They install with `--ignore-scripts` and run nothing but wrangler. Any
+     step that runs other package code goes in another job.
 - **Code site:** `.github/workflows/deploy.yml`,
   `.github/workflows/dependabot-automerge.yml`, `.github/scripts/`,
   `scripts/gates/live-check.mjs`.
@@ -28,6 +35,19 @@
 
 A held deploy leaves merged code waiting on `master`, and the next ordinary push
 at night would ship it. Holding the merge leaves nothing waiting.
+
+## Why a week, and why the token moved (2026-12-31)
+
+Rules 1 to 5 catch an update that breaks the app. A hijacked package would keep
+the app working and pass all of them. Most of those are noticed and pulled
+within days, so waiting is the cheap defense.
+
+Dependabot has its own wait (3 days unless `cooldown` says otherwise), but it
+skips security updates and says nothing about packages that come in with
+another. The merge script therefore reads the lockfile itself.
+
+The token's jobs still run wrangler and what it loads, which is why the week
+applies to those too. It is npm only; an update to a GitHub Action gets just Dependabot's `cooldown`.
 
 ## What breaking it on purpose found
 
@@ -46,6 +66,9 @@ here after it has been seen to fail.
   Re-run the job once; if it fails twice, it is real until shown otherwise.
 - A deploy takes a minute or two longer, and a bad version is live until the
   check gives up (up to about three minutes).
+- A security fix waits a week too. To take one sooner, merge its PR by hand.
+- The live check's browser is installed after the deploy, on its own machine. If
+  that fails the new version stays up unchecked, and an issue says so.
 - With several updates waiting, they go out one per CI run or morning.
 - Two updates that each pass alone are not played together before the second
   ships.

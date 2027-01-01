@@ -69,6 +69,10 @@ then `wrangler deploy` publishes to **Cloudflare Workers with Assets**. A browse
 then opens the live site signed out. If it is broken, the previous version goes
 back up and an issue labeled `deploy-failed` opens (decision 0008).
 
+Building, deploying and checking are separate jobs, because only the deploy and
+rollback jobs may hold the Cloudflare token. It is `CLOUDFLARE_API_TOKEN` in the
+GitHub environment `production`, which only `master` can use.
+
 - This project is a Worker. Never use Cloudflare Pages or
   `wrangler pages deploy`. There is no Docker image, and nothing runs on
   Sanctuary.

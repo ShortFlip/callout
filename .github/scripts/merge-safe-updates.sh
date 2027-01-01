@@ -3,7 +3,8 @@
 # Run by dependabot-automerge.yml when CI finishes on an update, and every
 # morning for updates that were held overnight.
 #
-# Needs: GH_TOKEN, REPO (owner/name). HOUR overrides the Pacific hour in tests.
+# Needs: GH_TOKEN, REPO (owner/name), and master checked out as the working
+# folder (its package-lock.json is what an update is compared with). HOUR overrides the Pacific hour in tests.
 set -euo pipefail
 
 # Quiet hours hold the MERGE, not the deploy. Holding only the deploy would
@@ -33,6 +34,8 @@ prs=$(gh pr list --repo "$REPO" --state open --label automerge --limit 50 \
   --json number,author,headRefOid,baseRefName \
   --jq 'sort_by(.number) | .[] | select(.author.login == "app/dependabot" and .baseRefName == "master") | [.number, .headRefOid] | @tsv')
 
+update_lock=$(mktemp)
+
 while IFS=$'\t' read -r pr sha; do
   [ -n "$pr" ] || continue
   # A re-run updates the same run, so each commit has one row per trigger.
@@ -41,6 +44,24 @@ while IFS=$'\t' read -r pr sha; do
   # No run at all is not a pass.
   if [ -z "$runs" ] || grep -qvx $'completed\tsuccess' <<< "$runs"; then
     echo "PR $pr: checks are missing, unfinished or failed; leaving it."
+    continue
+  fi
+  # A hijacked release would pass every check above, so nothing merges until
+  # all of its packages have been public for a week, security updates included.
+  # A person can still merge one by hand. The morning run tries again.
+  age=0
+  if gh api "repos/$REPO/contents/package-lock.json?ref=$sha" \
+    -H 'Accept: application/vnd.github.raw' > "$update_lock"; then
+    node "$(dirname "$0")/check-package-ages.mjs" package-lock.json "$update_lock" < /dev/null || age=$?
+  else
+    age=2
+  fi
+  if [ "$age" -eq 10 ]; then
+    echo "PR $pr: waiting for its packages to be a week old."
+    continue
+  elif [ "$age" -ne 0 ]; then
+    echo "::warning::PR $pr: could not tell how old its packages are; leaving it."
+    gh pr edit "$pr" --repo "$REPO" --add-assignee "${REPO%%/*}" || true
     continue
   fi
   # --match-head-commit refuses if Dependabot pushed again after this CI run,
