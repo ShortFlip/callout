@@ -2,6 +2,7 @@
 
 import { createBrowserClient } from '@supabase/ssr';
 import type { Database } from './types';
+import { refuseSignedOutReads } from './signed-in-fetch';
 
 /**
  * Browser-side Supabase client.
@@ -20,6 +21,7 @@ export function createClient() {
       // mark_updated broadcasts until a refresh). realtime-js builds the worker
       // from an inline Blob, so nothing extra is fetched or bundled.
       realtime: { worker: true },
+      global: { fetch: refuseSignedOutReads(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!) },
     },
   );
 }

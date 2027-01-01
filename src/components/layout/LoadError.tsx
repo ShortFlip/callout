@@ -11,6 +11,9 @@ interface RetryButtonProps {
   variant?: 'default' | 'secondary';
   size?: 'default' | 'lg';
   className?: string;
+  /** For the one retry that is not a failure: Waiting For Approval. */
+  label?: string;
+  pendingLabel?: string;
 }
 
 /**
@@ -18,7 +21,7 @@ interface RetryButtonProps {
  * flight, inside the button (decision 0005: spinners live only in the button
  * that started the work), and stands still under prefers-reduced-motion.
  */
-export function RetryButton({ onRetry, variant = 'secondary', size = 'default', className }: RetryButtonProps) {
+export function RetryButton({ onRetry, variant = 'secondary', size = 'default', className, label = 'Try Again', pendingLabel = 'Retrying…' }: RetryButtonProps) {
   const [isRetrying, startRetry] = useTransition();
 
   function handleRetry() {
@@ -41,7 +44,7 @@ export function RetryButton({ onRetry, variant = 'secondary', size = 'default', 
         className={cn('size-3.5', isRetrying && 'animate-spin motion-reduce:animate-none')}
         strokeWidth={1.75}
       />
-      {isRetrying ? 'Retrying…' : 'Try Again'}
+      {isRetrying ? pendingLabel : label}
     </Button>
   );
 }

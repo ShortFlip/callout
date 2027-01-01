@@ -198,6 +198,9 @@ export function useRealtimeRoom(
     function subscribe(): RealtimeChannel {
       const channel = supabase.channel(`room:${roomCode}`, {
         config: {
+          // private: the server checks the friends list on joining (migration
+          // 20261231000000). Without it anyone could send game events.
+          private: true,
           // self: true so the broadcaster also receives their own game events.
           // ack: true so send() resolves 'ok' only once the server has the
           // message; without it a send on a half-dead socket reports 'ok' and

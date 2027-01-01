@@ -9,7 +9,8 @@
 //   /auth/v1/*          anonymous sign-in, token refresh, user, logout
 //   /rest/v1/<table>    PostgREST subset: select with embeds, eq/in/is/…,
 //                       order, limit/offset, single, insert/upsert/update/delete
-//   /rest/v1/rpc/*      generate_claim_code, get_my_player, claim_player
+//   /rest/v1/rpc/*      generate_claim_code, get_my_player, get_login_player,
+//                       request_access, room_exists
 //                       (players.browser_id/claim_code are column-restricted,
 //                       as migration 20261007000000 makes them)
 //   /storage/v1/*       public object reads, uploads, removes (in memory)
@@ -226,6 +227,16 @@ function userFromAuthHeader(req) {
     return users.get(payload.sub) ?? null;
   } catch {
     return null;
+  }
+}
+
+/** True when the request carries a player's session rather than only the public key. */
+function hasSession(req) {
+  const part = (req.headers.authorization ?? '').split('.')[1] ?? '';
+  try {
+    return JSON.parse(Buffer.from(part, 'base64url').toString('utf8')).role === 'authenticated';
+  } catch {
+    return false;
   }
 }
 
@@ -564,11 +575,15 @@ async function handleRest(req, res, url) {
       const row = adoptedPlayer(String(args.p_browser_id ?? ''));
       return respondRows(req, res, 200, 'players', { rows: row ? [{ ...row }] : [], total: row ? 1 : 0, offset: 0 }, parsePrefer(req), false);
     }
-    if (fn === 'claim_player') {
-      const row = db.players.find((p) => p.claim_code === args.p_claim_code);
-      const rows = row ? [{ id: row.id, browser_id: row.browser_id, display_name: row.display_name }] : [];
-      return respondRows(req, res, 200, 'players', { rows, total: rows.length, offset: 0 }, parsePrefer(req), false);
+    if (fn === 'get_login_player') {
+      const uid = userFromAuthHeader(req)?.id;
+      const row = uid && db.players.find((p) => p.auth_id === uid);
+      return respondRows(req, res, 200, 'players', { rows: row ? [{ ...row }] : [], total: row ? 1 : 0, offset: 0 }, parsePrefer(req), false);
     }
+    // The mock enforces no friends list: everyone is a friend. The real rules
+    // are tested in src/lib/supabase/__tests__/friends-only.test.ts.
+    if (fn === 'request_access') return send(req, res, 200, true);
+    if (fn === 'room_exists') return send(req, res, 200, db.rooms.some((r) => r.join_code === args.p_code));
     throw new PgError(404, 'PGRST202', `Could not find the function public.${fn} in the schema cache`);
   }
 
@@ -586,7 +601,11 @@ async function handleRest(req, res, url) {
   assertColumnPrivileges(req, table, params, prefer);
 
   if (req.method === 'GET' || req.method === 'HEAD') {
-    return respondRows(req, res, 200, table, selectRows(table, db[table], params), prefer, false);
+    // Like the real database: signed out, every table reads as empty. The app
+    // always sends the public key; a request without one is a gate script
+    // checking the rows, which sees everything.
+    const readable = req.headers.apikey && !hasSession(req) ? [] : db[table];
+    return respondRows(req, res, 200, table, selectRows(table, readable, params), prefer, false);
   }
 
   if (req.method === 'POST') {

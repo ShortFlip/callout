@@ -12,6 +12,7 @@ import { ProfileModal } from './ProfileModal';
 import { getSavedTheme, applyTheme } from '@/lib/theme';
 import { ServerUnreachable } from '@/components/layout/ServerUnreachable';
 import { SignInWall } from '@/components/layout/SignInWall';
+import { WaitingForApproval } from '@/components/layout/WaitingForApproval';
 import { withRetry } from '@/lib/utils/retry';
 import type { Player } from '@/types/player';
 
@@ -33,11 +34,11 @@ interface PlayerProviderProps {
  * name prompt if this is the user's first visit.
  *
  * Flow:
- * 1. Apply a ?claim= link if there is one: it points this browser at a player,
- *    which the Discord sign-in then links (resolveDiscordPlayer step 2).
- * 2. A Discord session → resolveDiscordPlayer (by login, not by browser).
+ * 1. A Discord session → resolveDiscordPlayer (by login, not by browser).
  *    No session → the SignInWall. Only the mock goes on to the anonymous
  *    steps below.
+ * 2. A login Ryann has not approved yet → WaitingForApproval. The database
+ *    enforces this (migration 20261231000000); the screen only explains it.
  * 3. Look up existing player record by browser_id
  * 4. If found → load into store, done
  * 5. If not found → show DisplayNameDialog → create player → load into store
@@ -46,11 +47,12 @@ interface PlayerProviderProps {
  *    would then hit the unique browser_id on insert and loop on an error.
  */
 export function PlayerProvider({ children }: PlayerProviderProps) {
-  const { player, setPlayer, setLoading, linkedAs, setLinkedAs } = usePlayerStore();
+  const { player, setPlayer, setLoading, setLinkedAs } = usePlayerStore();
   const [needsName, setNeedsName] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [unreachable, setUnreachable] = useState(false);
   const [needsSignIn, setNeedsSignIn] = useState(false);
+  const [waitingAs, setWaitingAs] = useState<string | null>(null);
 
   useEffect(() => {
     // Restore saved theme on every page load
@@ -71,17 +73,12 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
       toast.error(`Discord sign-in failed: ${oauthError.message}`);
     }
 
-    // A claim link (?claim=CODE) runs first, before anything reads the
-    // browserId, so a friend whose browser forgot them is pointed back at their
-    // row and the Discord sign-in after it links that row, not a new one.
-    await applyClaimLink(supabase);
-
     // getSession() also finishes a Discord sign-in: the browser client swaps
     // the ?code= for a session.
     let { data: { session } } = await supabase.auth.getSession();
     const discord = discordProfile(session?.user);
-    if (discord && session) {
-      await resolveDiscordPlayer(session.user.id, discord);
+    if (discord) {
+      await resolveDiscordPlayer(discord);
       return;
     }
     if (!ALLOW_ANONYMOUS) {
@@ -124,19 +121,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
     const player = lookup.value;
 
     if (player) {
-      // If the player was created before anonymous auth was enabled their
-      // auth_id will be null. Backfill it now so RLS ownership checks work.
-      if (!player.auth_id && session?.user.id) {
-        const { error: backfillError } = await supabase
-          .from('players')
-          .update({ auth_id: session.user.id })
-          .eq('id', player.id);
-        // Not fatal — the player can still play; the backfill retries next load.
-        if (backfillError) console.error('Failed to backfill auth_id:', backfillError);
-        setPlayer({ ...player, auth_id: session.user.id });
-      } else {
-        setPlayer(player);
-      }
+      setPlayer(player);
     } else {
       // First visit — stop the loading spinner and show the name prompt
       setLoading(false);
@@ -145,54 +130,39 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
   }
 
   /**
-   * Point this browser at the player whose claim code is in the URL
-   * (read-only: no row changes), then drop the param so a refresh or a copied address bar never re-claims.
-   */
-  async function applyClaimLink(supabase: ReturnType<typeof createClient>) {
-    const url = new URL(window.location.href);
-    const code = url.searchParams.get('claim')?.trim().toUpperCase();
-    if (!code) return;
-
-    url.searchParams.delete('claim');
-    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
-
-    try {
-      // Through the claim_player RPC: claim_code
-      // is not readable on the table (migration 20261007000000), so a direct
-      // .eq('claim_code') would be refused and every link would fail.
-      const { data, error } = await supabase
-        .rpc('claim_player', { p_claim_code: code })
-        .maybeSingle();
-      if (error) throw error;
-      if (!data) {
-        toast.error('That link’s code didn’t match a player');
-        return;
-      }
-      setBrowserId(data.browser_id);
-      toast.success(`Welcome back, ${data.display_name}`);
-    } catch (err) {
-      // Fall through to whoever this browser already is; the code still works
-      // by hand in the first-sign-in prompt.
-      console.error('Claim link failed:', err);
-      toast.error('Could not check that link. Try again.');
-    }
-  }
-
-  /**
    * Identity for a Discord session: the login, not the browser, finds the row.
    *
-   * 1. A row whose auth_id is this login → that's you, on any PC.
-   * 2. Else the row this browser already plays as → hand it to the login
-   *    (link_player). This is the one-time link on the PC you already use.
-   * 3. Else (new browser, or this browser's row belongs to another Discord
-   *    login) → ask for a claim code or a new name.
+   * 1. Not on the friends list yet → the waiting screen. Asking is also what
+   *    puts a new login on the list for Ryann to approve.
+   * 2. A row whose auth_id is this login → that's you, on any PC.
+   * 3. Else → a new player: ask for a name.
    */
-  async function resolveDiscordPlayer(userId: string, discord: DiscordProfile) {
+  async function resolveDiscordPlayer(discord: DiscordProfile) {
     const supabase = createClient();
     setLinkedAs(discord.name);
 
-    // Both reads go through RPCs: browser_id and claim_code are not readable
-    // on the table (migration 20261007000000).
+    const access = await withRetry<boolean>(async () => {
+      const { data, error } = await supabase.rpc('request_access');
+      if (error) {
+        console.error('Failed to check the friends list:', error);
+        return { ok: false };
+      }
+      return { ok: true, value: data };
+    }, IDENTITY_RETRY_DELAYS_MS);
+    if (!access.ok) {
+      setUnreachable(true);
+      return;
+    }
+    if (!access.value) {
+      setUnreachable(false);
+      setLoading(false);
+      setWaitingAs(discord.name);
+      return;
+    }
+    setWaitingAs(null);
+
+    // Through an RPC: browser_id and claim_code are not readable on the table
+    // (migration 20261007000000).
     const byLogin = await withRetry<Player | null>(async () => {
       const { data, error } = await supabase.rpc('get_login_player').maybeSingle();
       if (error) {
@@ -208,18 +178,6 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
     setUnreachable(false);
 
     let player = byLogin.value;
-    if (!player) {
-      const { data: here, error } = await supabase
-        .rpc('get_my_player', { p_browser_id: getBrowserId() })
-        .maybeSingle();
-      if (error) {
-        console.error('Failed to look up player by browser:', error);
-        setUnreachable(true);
-        return;
-      }
-      if (here && (await linkPlayer(here.id))) player = { ...here, auth_id: userId };
-    }
-
     if (!player) {
       setLoading(false);
       setNeedsName(true);
@@ -241,32 +199,6 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
       else player = { ...player, avatar_url: discord.avatarUrl };
     }
     setPlayer(player);
-  }
-
-  /** Hand a player row to the signed-in Discord login. False when refused. */
-  async function linkPlayer(playerId: string): Promise<boolean> {
-    const { data, error } = await createClient().rpc('link_player', { p_player_id: playerId });
-    if (error) {
-      console.error('link_player failed:', error);
-      return false;
-    }
-    return data === true;
-  }
-
-  /**
-   * Claim-code path of the first-sign-in prompt: the code names the row, the
-   * login takes it. Returns a message for the dialog, or null on success.
-   */
-  async function handleCodeSubmit(code: string): Promise<string | null> {
-    const { data, error } = await createClient()
-      .rpc('claim_player', { p_claim_code: code })
-      .maybeSingle();
-    if (error) return 'Could not check that code. Try again.';
-    if (!data) return 'No player has that code.';
-    if (!(await linkPlayer(data.id))) return 'That player is already signed in with another Discord account.';
-    setNeedsName(false);
-    await initPlayer();
-    return null;
   }
 
   async function handleNameSubmit(displayName: string) {
@@ -310,14 +242,13 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
   // player, and none of them has anything useful to show without one.
   if (unreachable) return <ServerUnreachable onRetry={initPlayer} />;
   if (needsSignIn) return <SignInWall />;
+  if (waitingAs) return <WaitingForApproval name={waitingAs} onCheck={initPlayer} />;
 
   return (
     <>
       <DisplayNameDialog
         open={needsName}
         onSubmit={handleNameSubmit}
-        // Only a Discord login can take a row over, so only it gets the code field.
-        onCode={linkedAs ? handleCodeSubmit : undefined}
       />
       <ProfileModal open={profileOpen} onOpenChange={setProfileOpen} />
 
