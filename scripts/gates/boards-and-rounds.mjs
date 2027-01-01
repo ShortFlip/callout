@@ -377,7 +377,7 @@ const GAMES = {
     };
 
     await Promise.all(Object.entries({ signInError, draft, signOut }).map(([part, play]) =>
-      play().catch((err) => gate(`links and signing out: ${part}`, false, { error: err.message.split('\n')[0] }))));
+      play().catch((err) => gate(`links and signing out: ${part}`, false, { error: err.message.slice(0, 1500) }))));
   },
 
   // JSON columns hold whatever was written to them. One odd row must cost one
