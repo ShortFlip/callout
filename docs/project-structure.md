@@ -45,7 +45,7 @@ callout/
 ├── .claude/archive/              # Finished handoffs, punch lists and wireframes
 ├── .github/
 │   ├── workflows/                # deploy.yml (PR gates, master deploy), dependabot-automerge.yml, keepalive.yml
-│   └── scripts/                  # Shell steps those workflows call
+│   └── scripts/                  # Steps those workflows call
 ├── custom-worker.ts              # Worker entry: OpenNext fetch + keepalive Cron handler
 └── DESIGN.md, README.md, wrangler.toml, open-next.config.ts, next.config.ts, vitest.config.mts
 ```

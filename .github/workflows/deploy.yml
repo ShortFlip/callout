@@ -3,6 +3,10 @@
 # merge. PRs also play the game gate in real browsers. A push to master runs the
 # gates again, deploys, opens the live site, and puts the previous version back
 # if it is broken (docs/decisions/0008-safe-updates.md).
+#
+# The Cloudflare token is only in `deploy` and `rollback`. They install packages
+# with install scripts off and run nothing but wrangler. `build` and the live
+# checks run everybody else's code, on other machines that never see the token.
 name: Deploy to Cloudflare Workers
 
 on:
@@ -24,8 +28,9 @@ on:
 # worse than waiting, so later master pushes wait behind it (GitHub keeps only
 # the newest waiting run, which is the one worth deploying anyway).
 # Least privilege for the job's GITHUB_TOKEN: it only checks the repo out.
-# Deploys authenticate to Cloudflare with their own secret. Only `report`, which
-# runs no npm code, may write, and only issues.
+# Deploys authenticate to Cloudflare with a secret of the `production`
+# environment, which GitHub hands only to jobs running on master. Only
+# `report`, which runs no npm code, may write, and only issues.
 permissions:
   contents: read
 
@@ -75,15 +80,9 @@ jobs:
         if: failure()
         run: tail -n 80 mock.log
 
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    outputs:
-      deployed: ${{ steps.deploy.outcome }}
-      live: ${{ steps.live.outputs.result }}
-      detail: ${{ steps.live.outputs.detail }}
-      rollback: ${{ steps.rollback.outcome }}
-      after: ${{ steps.after.outputs.result }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -114,35 +113,89 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
 
-      # Bundles custom-worker.ts + .open-next/worker.js exactly as a deploy
-      # would, without uploading. --dry-run skips auth, so no Cloudflare
-      # credentials are needed (or given) on PR runs.
+      # The next job bundles and uploads this without running any of it.
+      - name: Hand over the built site
+        uses: actions/upload-artifact@v7
+        with:
+          name: open-next
+          path: .open-next
+          include-hidden-files: true # the folder's own name starts with a dot
+          if-no-files-found: error
+          retention-days: 1
+
+  # A PR's stand-in for `deploy`: the same install, files and command, minus the
+  # upload. --dry-run needs no Cloudflare credentials, and none are given.
+  bundle-check:
+    needs: build
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - &node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      # No install scripts: a package that is only installed never runs.
+      - &install-quietly
+        name: Install dependencies (no install scripts)
+        run: npm ci --ignore-scripts
+
+      - &built-site
+        name: Fetch the built site
+        uses: actions/download-artifact@v8
+        with:
+          name: open-next
+          path: .open-next
+
       - name: Bundle check (dry run)
-        if: github.event_name == 'pull_request'
         run: npx wrangler deploy --dry-run --outdir .wrangler/dry-run
+        env:
+          OPEN_NEXT_DEPLOY: 'true' # see `deploy`
 
-      # Both of these come before the deploy on purpose. If either fails, the
-      # site has not been touched, instead of being live with no way to check it
-      # or nothing to go back to.
-      - name: Install the browser for the live check
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
-        run: bash .github/scripts/install-browser.sh
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    outputs:
+      deployed: ${{ steps.deploy.outcome }}
+      version: ${{ steps.before.outputs.version }}
+      old_build: ${{ steps.before.outputs.build }}
+      new_build: ${{ steps.before.outputs.new_build }}
+    steps:
+      - *checkout
+      - *node
+      - *install-quietly
+      - *built-site
 
-      - name: Remember the version that is live now
+      # Before the deploy on purpose: if it fails, the site has not been
+      # touched, instead of being live with nothing to go back to.
+      - name: Note the version that is live and the one replacing it
         id: before
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         run: |
           version=$(npx wrangler deployments status --json | jq -er '.versions[] | select(.percentage == 100) | .version_id')
           build=$(curl -sf -m 20 https://callout.ryannlorenzo.workers.dev/BUILD_ID || true)
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "build=$(printf '%s' "$build" | tr -cd 'A-Za-z0-9_-')" >> "$GITHUB_OUTPUT"
+          echo "new_build=$(tr -cd 'A-Za-z0-9_-' < .open-next/assets/BUILD_ID)" >> "$GITHUB_OUTPUT"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Deploy
         id: deploy
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        # OPEN_NEXT_DEPLOY stops wrangler from handing over to
+        # `opennextjs-cloudflare deploy`, which would put the token within reach
+        # of that package and all it loads. All it would add is filling a cache
+        # and skew protection, and open-next.config.ts uses neither.
+        #
         # SUPABASE_URL / SUPABASE_ANON_KEY are runtime vars for the keepalive
         # Cron handler, which can't see the build-time NEXT_PUBLIC_* copies.
         # They go in as --var rather than wrangler.toml because this repo is
@@ -154,74 +207,113 @@ jobs:
           --var "SUPABASE_URL:${SUPABASE_URL}"
           --var "SUPABASE_ANON_KEY:${SUPABASE_ANON_KEY}"
         env:
+          OPEN_NEXT_DEPLOY: 'true'
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
 
-      # Never fails the job by itself; the last step does, after any rollback.
-      # If the script crashes there is no `result`, and nothing is rolled back.
+  # Its own machine, because it runs Playwright. The price: if the browser can't
+  # be installed, the new version is already live and unchecked, and `report`
+  # says so.
+  check:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      result: ${{ steps.live.outputs.result }}
+      detail: ${{ steps.live.outputs.detail }}
+    steps:
+      - *checkout
+      - *node
+
+      - &install-browser
+        name: Install the browser for the live check
+        run: bash .github/scripts/install-browser.sh
+
+      # Never fails the job by itself; `report` fails the run, after any
+      # rollback. If the script crashes there is no `result`, and nothing is
+      # rolled back.
       - name: Check the live site
         id: live
-        if: steps.deploy.outcome == 'success'
         timeout-minutes: 7
         continue-on-error: true
         run: |
-          EXPECT_BUILD_ID=$(cat .open-next/assets/BUILD_ID) node scripts/gates/live-check.mjs
+          node scripts/gates/live-check.mjs
           if [ "$REHEARSE" = "true" ]; then
             echo "result=broken" >> "$GITHUB_OUTPUT"
             echo "detail=This was a rollback rehearsal; the site was fine." >> "$GITHUB_OUTPUT"
           fi
         env:
           REHEARSE: ${{ inputs.rehearse_rollback }}
+          EXPECT_BUILD_ID: ${{ needs.deploy.outputs.new_build }}
           SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
 
+  rollback:
+    needs: [deploy, check]
+    if: needs.check.outputs.result == 'broken'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: production
+    steps:
+      - *checkout
+      - *node
+      - *install-quietly
+
       - name: Put the previous version back
-        id: rollback
-        if: steps.live.outputs.result == 'broken'
         timeout-minutes: 3
-        continue-on-error: true
         run: npx wrangler rollback "$VERSION" --yes --message "Live check failed on ${GITHUB_SHA::7}"
         env:
-          VERSION: ${{ steps.before.outputs.version }}
+          VERSION: ${{ needs.deploy.outputs.version }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
+  check-again:
+    needs: [deploy, rollback]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      result: ${{ steps.after.outputs.result }}
+    steps:
+      - *checkout
+      - *node
+      - *install-browser
+
       - name: Check the site again after the rollback
         id: after
-        if: steps.rollback.outcome == 'success'
         timeout-minutes: 7
         continue-on-error: true
         run: node scripts/gates/live-check.mjs
         env:
-          EXPECT_BUILD_ID: ${{ steps.before.outputs.build }}
+          EXPECT_BUILD_ID: ${{ needs.deploy.outputs.old_build }}
           SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
 
-      - name: Fail unless the new version is live and working
-        if: steps.deploy.outcome == 'success' && steps.live.outputs.result != 'ok'
-        run: exit 1
-
+  # Runs unless the new version is live and working, whichever job stopped that.
   report:
-    needs: deploy
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.deploy.result != 'success' }}
+    needs: [build, deploy, check, rollback, check-again]
+    if: >-
+      ${{ !cancelled() && github.event_name != 'pull_request' &&
+      github.ref == 'refs/heads/master' && needs.check.outputs.result != 'ok' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Open an issue
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           DEPLOYED: ${{ needs.deploy.outputs.deployed }}
-          LIVE: ${{ needs.deploy.outputs.live }}
-          DETAIL: ${{ needs.deploy.outputs.detail }}
-          ROLLBACK: ${{ needs.deploy.outputs.rollback }}
-          AFTER: ${{ needs.deploy.outputs.after }}
+          LIVE: ${{ needs.check.outputs.result }}
+          DETAIL: ${{ needs.check.outputs.detail }}
+          ROLLBACK: ${{ needs.rollback.result }}
+          AFTER: ${{ needs.check-again.outputs.result }}
         run: bash .github/scripts/describe-deploy.sh
+      # Without this the run would be green with the new version not live.
+      - name: Fail the run
+        if: always()
+        run: exit 1

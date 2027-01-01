@@ -3,12 +3,19 @@
 # because a major is where code changes (and CI failures) come from.
 # Security updates are separate from this file: Dependabot opens those as soon
 # as an advisory lands, whatever the schedule below says.
+#
+# `cooldown` leaves a release alone until it has been public for a week, time
+# for a hijacked one to be caught. It skips security updates and packages that
+# come in with another, so merge-safe-updates.sh checks every npm package's age
+# again before it merges (docs/decisions/0008-safe-updates.md).
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
@@ -17,6 +24,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions-minor-and-patch:
         update-types: [minor, patch]
