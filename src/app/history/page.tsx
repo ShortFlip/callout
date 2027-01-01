@@ -14,6 +14,7 @@ import { PlayerAvatar } from '@/components/ui/PlayerAvatar';
 import { formatPattern } from '@/lib/achievements';
 import { cardLegend } from '@/lib/library/legend';
 import { cn } from '@/lib/utils';
+import { placeLabel } from '@/lib/game/place-label';
 import { PILL } from '@/lib/pill';
 import type { SquareItem, CardStyles } from '@/types/card';
 import { SECTION_LABEL } from '@/lib/label';
@@ -33,6 +34,8 @@ interface RoundPlayer {
   total: number;
   won: boolean;
   finishPosition: number | null;
+  /** What they won with. Unknown for second place before the column existed. */
+  winPattern: string | null;
   /** Only kept for my own row — the snapshot below the round. */
   card: SquareItem[] | null;
   markIndices: number[];
@@ -42,7 +45,6 @@ interface Round {
   gameId: string;
   roundNumber: number;
   status: string;
-  winPattern: string | null;
   players: RoundPlayer[];
 }
 
@@ -115,7 +117,7 @@ function HistoryPageContent() {
         supabase
           .from('game_players')
           .select(`
-            id, player_id, marks, card_data, won, finish_position,
+            id, player_id, marks, card_data, won, finish_position, win_pattern,
             games!inner (
               id, round_number, status, win_pattern, started_at, room_id,
               rooms!games_room_id_fkey (
@@ -180,7 +182,6 @@ function HistoryPageContent() {
           gameId: game.id,
           roundNumber: game.round_number,
           status: game.status,
-          winPattern: game.win_pattern,
           players: [],
         };
         roundsByGame.set(game.id, round);
@@ -196,6 +197,7 @@ function HistoryPageContent() {
         total: card.length,
         won: row.won,
         finishPosition: row.finish_position,
+        winPattern: row.win_pattern ?? ((row.finish_position ?? 1) === 1 ? game.win_pattern : null),
         card: p.id === myId ? card : null,
         markIndices,
       });
@@ -433,12 +435,11 @@ function RoundPanel({ round, night, myId }: { round: Round; night: Night; myId: 
                     backgroundColor: 'color-mix(in oklab, var(--gold) 18%, transparent)',
                   }}
                 >
-                  {p.finishPosition === 2 ? '2nd' : '1st'}
+                  {placeLabel(p.finishPosition ?? 1)}
                 </span>
               )}
-              {/* Only the first winner's pattern is stored on the game. */}
-              {placed && p.finishPosition !== 2 && round.winPattern && (
-                <span className="text-[13px] text-muted-foreground">{formatPattern(round.winPattern)}</span>
+              {placed && p.winPattern && (
+                <span className="text-[13px] text-muted-foreground">{formatPattern(p.winPattern)}</span>
               )}
               <span className="tabular-nums text-[13px] text-muted-foreground">
                 {p.marks}/{p.total}

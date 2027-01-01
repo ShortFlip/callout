@@ -40,7 +40,7 @@ defaults; follow its guardrails and ask.
 
 Full detail (broadcast list, identity, seeded cards, win detection): `docs/architecture.md`. Where things live: `docs/project-structure.md`.
 
-- No server code runs in the game loop. A win is whatever the claimant's tab detects (decision 0002).
+- No server code runs in the game loop. A win is whatever the claimant's tab detects (decision 0002); the database only gives out the places (0012).
 - The host is the source of truth for game progression: only the host calls items and resets rounds.
 - Realtime lives on `room:{roomCode}`; only `useRealtimeRoom` owns the channel, and broadcast payload types live there.
 - The schema is `supabase/migrations/` plus the generated `src/lib/supabase/types.ts`; a **night is a room** (`game_nights` is unused).
@@ -140,6 +140,7 @@ Read the file before changing the code it names. Each keeps the original text ve
 - Only logins ticked in `public.friends` can read or write anything; every new table needs the restrictive `friends only` policy; room channels are `private: true` and "Allow public access" stays off; the server never refreshes a login — docs/decisions/0009-friends-only.md
 - Card JSON (`items`, `styles`, `card_data`, `marks`, a round's `call_list`, a room's `winPatterns`, and live messages carrying them) is read only through `src/lib/card-data.ts`, never cast; a bad square is blanked in place, never removed; card colors are hex — docs/decisions/0010-card-json-has-one-reader.md
 - Who is hosting is `acting_host_id ?? host_id` through `useRoomHost`, never `room.host_id` alone; every host action awaits `confirmHost()`; a late round start or call count never moves the room backwards — docs/decisions/0011-host-takeover.md
+- Wins are saved only through `claim_win()` and taken back only through `retract_win()`; a tab never works out its own place, and nothing else writes `won`, `finish_position` or `win_pattern` — docs/decisions/0012-database-gives-win-places.md
 
 ### Plans
 

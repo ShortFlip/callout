@@ -398,11 +398,99 @@ const GAMES = {
       play().catch((err) => gate(`old host comes back: ${part}`, false, { error: err.message.split('\n')[0] }))));
   },
 
+  // Who was first, when two players finish together (#95). Each part holds one
+  // request back so the two really overlap.
+  async 'win places'() {
+    const isClaim = (req) => /rpc\/claim_win/.test(req.url());
+    const isRetract = (req) => /rpc\/retract_win/.test(req.url());
+    const hold = () => { let release; const wait = new Promise((resolve) => { release = resolve; }); return { wait, release }; };
+    const placesOf = async (room) => {
+      const [game] = await rest(`games?select=id,status,win_pattern&room_id=eq.${room.id}`);
+      const rows = await rest(`game_players?select=player_id,finish_position,win_pattern&won=eq.true&game_id=eq.${game.id}&order=finish_position.asc`);
+      return { status: game.status, pattern: game.win_pattern, order: rows.map((r) => r.player_id), places: rows.map((r) => r.finish_position), patterns: rows.map((r) => r.win_pattern) };
+    };
+    const order = (w) => w.page.evaluate(() => window.__callout.getState().winners.map((x) => x.playerId));
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    // Buttons, not squares: Free is not one, so the column skips a number after it.
+    const [ROW, COLUMN] = [[0, 1, 2, 3, 4], [0, 5, 10, 14, 19]];
+    const id = (seat) => SEATS[seat].playerId;
+
+    const together = async () => {
+      const { room, windows: [host, a, b] } = await startGame([0, 1, 2]);
+      const slow = hold();
+      a.intercept = async (req) => { if (isClaim(req)) await slow.wait; };
+      await Promise.all([a.tap(...ROW.slice(0, 4)), b.tap(...COLUMN.slice(0, 4))]);
+      await a.tap(4); // finishes first on screen, but is saved second
+      await b.tap(19);
+      await until(async () => (await placesOf(room)).order.length === 1);
+      slow.release();
+      const want = [id(2), id(1)];
+      gate('two bingos at once get first and second', await until(async () => same((await placesOf(room)).order, want)) && same((await placesOf(room)).places, [1, 2]), await placesOf(room));
+      const screens = async () => Promise.all([host, a, b].map(order));
+      gate('and every screen agrees', await until(async () => (await screens()).every((o) => same(o, want)), 3000), await screens());
+      const saved = await placesOf(room);
+      gate('each keeps their own pattern', saved.pattern === 'column' && same(saved.patterns, ['column', 'row']), saved);
+    };
+
+    // First place lets go just as second place wins, in either order.
+    const handover = (late) => async () => {
+      const { room, windows: [a, b] } = await startGame([0, 1]);
+      await a.tap(...ROW);
+      await until(async () => (await placesOf(room)).status === 'won');
+      await b.tap(...COLUMN.slice(0, 4));
+      const slow = hold();
+      const [held, heldWindow] = late === 'take-back' ? [isRetract, a] : [isClaim, b];
+      heldWindow.intercept = async (req) => { if (held(req)) await slow.wait; };
+      await Promise.all([a.tap(4), b.tap(19)]);
+      await sleep(1500);
+      slow.release();
+      const good = (p) => p.status === 'won' && p.pattern === 'column' && same(p.order, [id(1)]) && same(p.places, [1]);
+      gate(`second is first when the ${late} lands last`, await until(async () => good(await placesOf(room))), await placesOf(room));
+      gate(`and both screens agree (${late})`, await until(async () => same(await order(a), [id(1)]) && same(await order(b), [id(1)]), 8000));
+    };
+
+    // The database saves the win, but the answer never gets back.
+    const twice = async () => {
+      const { room, windows: [a, b] } = await startGame([0, 2]);
+      let lost = 0;
+      a.intercept = async (req) => {
+        if (!isClaim(req) || lost++ > 0) return null;
+        await fetch(req.url(), { method: 'POST', headers: await req.allHeaders(), body: req.postData() });
+        return 'fail';
+      };
+      await a.tap(...ROW);
+      await b.tap(...COLUMN);
+      gate('a win saved twice keeps its place', await until(async () => lost > 1 && same((await placesOf(room)).order, [id(0), id(2)])) && same((await placesOf(room)).places, [1, 2]), { tries: lost, ...(await placesOf(room)) });
+    };
+
+    // The app gives up on a save after 10 s, but it can still reach the database.
+    const ghost = async () => {
+      const { room, windows: [a, b] } = await startGame([0, 3]);
+      let stuck = null;
+      a.intercept = async (req) => {
+        if (!isClaim(req) || stuck) return null;
+        stuck = { method: 'POST', headers: await req.allHeaders(), body: req.postData() };
+        stuck.url = req.url();
+        return 'fail';
+      };
+      await a.tap(...ROW);
+      await until(async () => stuck !== null);
+      await a.tap(4);
+      await until(async () => (await placesOf(room)).status === 'active' && (await rowOf(room, 0)).marks === 4);
+      await fetch(stuck.url, stuck);
+      const row = await rowOf(room, 0);
+      gate('a late save cannot bring back a win', !row.won && row.round === 'active' && row.marks === 4 && (await order(b)).length === 0, row);
+    };
+
+    await Promise.all(Object.entries({ together, ghost, 'late take-back': handover('take-back'), 'late win': handover('win'), twice }).map(([part, play]) =>
+      play().catch((err) => gate(`win places: ${part}`, false, { error: err.message.split('\n')[0] }))));
+  },
+
   // The same, before the first round and after the last one.
   async 'host drops out of the lobby'() {
     const room = await makeRoom();
     const [host, a, b] = await Promise.all([openWindow(0, room), openWindow(1, room), openWindow(2, room)]);
-    await a.page.getByText('3 here').waitFor({ timeout: 45_000 });
+    await a.page.getByText('3 here').first().waitFor({ timeout: 45_000 });
     await host.page.context().close();
     const take = a.button('Take Over');
     gate('the lobby offers the room too', await take.waitFor({ timeout: 75_000 }).then(() => true, () => false));
@@ -586,7 +674,7 @@ const only = process.argv[2];
 if (only && !GAMES[only]) throw new Error(`No game called "${only}"`);
 // These wait for the others: on CI's two cores, more windows at once make the
 // timed games miss their clicks.
-const LAST = ['links and signing out', 'host drops out', 'host drops out of the lobby', 'old host comes back'];
+const LAST = ['links and signing out', 'host drops out', 'host drops out of the lobby', 'old host comes back', 'win places'];
 async function playAll(names) {
   await Promise.all(names.filter((name) => !only || name === only).map(async (name) => {
     try {

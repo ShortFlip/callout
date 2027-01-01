@@ -33,7 +33,7 @@ export function PlayerStats({ playerId }: PlayerStatsProps) {
       raw = await retryRead(async () => {
         const { data, error } = await createClient()
           .from('game_players')
-          .select('won, bingo_time_ms, games!game_players_game_id_fkey(win_pattern, status)')
+          .select('won, bingo_time_ms, win_pattern, games!game_players_game_id_fkey(win_pattern, status)')
           .eq('player_id', playerId);
         if (error) throw error;
         return data;
@@ -63,18 +63,16 @@ export function PlayerStats({ playerId }: PlayerStatsProps) {
       .filter((t): t is number => t !== null);
     const bestTimeMs = times.length > 0 ? Math.min(...times) : null;
 
+    // Older rows have only the round's pattern, which is first place's.
+    const winPatterns = wins
+      .map((r) => r.win_pattern ?? (r.games as { win_pattern: string | null } | null)?.win_pattern)
+      .filter((p): p is string => !!p);
+
     // Count wins per pattern to find the most common
     const patternCounts: Record<string, number> = {};
-    wins.forEach((r) => {
-      const p = (r.games as { win_pattern: string | null } | null)?.win_pattern;
-      if (p) patternCounts[p] = (patternCounts[p] ?? 0) + 1;
-    });
+    for (const p of winPatterns) patternCounts[p] = (patternCounts[p] ?? 0) + 1;
     const topPattern = Object.entries(patternCounts)
       .sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-
-    const winPatterns = wins
-      .map((r) => (r.games as { win_pattern: string | null } | null)?.win_pattern)
-      .filter((p): p is string => !!p);
 
     const achievements = computeAchievements({
       wins: totalWins,

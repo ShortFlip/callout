@@ -25,6 +25,7 @@ import { playerColor, getInitials } from '@/lib/utils/player-color';
 import { playMark, playRoundStart, playBingo, isMuted, toggleMute } from '@/lib/sound';
 import { fireWinConfetti, fireSecondPlaceConfetti } from '@/lib/win-confetti';
 import { cn } from '@/lib/utils';
+import { placeLabel } from '@/lib/game/place-label';
 import { PILL, PILL_TYPE } from '@/lib/pill';
 import {
   HEADER_H, NAME_ROW_H, PANEL_GAP, PANEL_PAD_X, PANEL_PAD_Y, heroGridSize,
@@ -448,7 +449,7 @@ export function GameView({
                   className={cn(PILL, 'shrink-0 text-background')}
                   style={{ backgroundColor: 'var(--gold)' }}
                 >
-                  {myPlacing === 2 ? '2nd' : '1st'}
+                  {placeLabel(myPlacing)}
                 </span>
               ) : legendGames.length > 0 ? null : (
                 <span className={cn(PILL, 'shrink-0 bg-primary/15 text-primary border border-primary/30')}>

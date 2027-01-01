@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import { cn } from '@/lib/utils';
+import { placeLabel } from '@/lib/game/place-label';
 import { MiniBoard } from '@/components/board/MiniBoard';
 import { PILL } from '@/lib/pill';
 import { bestLine, bestLineLabel, freeIndexOf } from '@/lib/game/win-detection';
@@ -27,8 +28,6 @@ interface RailCardProps {
   /** Miniature content-box size. Shrinks to 90 while the win banner is up. */
   miniSize?: number;
 }
-
-const POSITION_LABELS: Record<number, string> = { 1: '1st', 2: '2nd', 3: '3rd' };
 
 /**
  * One other player in the rail: their whole board, their score, and how close
@@ -115,7 +114,7 @@ export function RailCard({
                   className={cn(PILL, 'shrink-0 text-background')}
                   style={{ backgroundColor: 'var(--gold)' }}
                 >
-                  {POSITION_LABELS[finishPosition ?? 1] ?? '1st'}
+                  {placeLabel(finishPosition ?? 1)}
                 </span>
               )}
               {isHost && <span className={cn(PILL, 'shrink-0 bg-primary/15 text-primary')}>Host</span>}

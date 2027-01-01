@@ -26,8 +26,8 @@ export interface GameWinner {
   playerId: string;
   displayName: string;
   pattern: WinPattern;
-  // 1 for first place, 2 for second. Optional because a legacy broadcast
-  // omits it; when known it decides the order, not the order of arrival.
+  // The place the database gave: 1 for first. Missing until it answers; until
+  // then the order of arrival stands.
   finishPosition?: number;
   // Date.now() when this tab first heard of the win. Lets the DB replay tell a
   // win whose row write has not landed yet (keep it) from one the DB has since
@@ -144,21 +144,19 @@ export const useGameStore = create<GameState>((set, get) => ({
    * replay in loadGamePlayers), and the win sequence in GameView fires on
    * `winners.length`, so a second copy must never grow the list.
    *
-   * A replay can also arrive out of order (second place's broadcast before a
-   * DB read that includes first place), so a winner with a known
-   * finishPosition is slotted ahead of any later-placed winner.
+   * A win is shown before the database has placed it. When the place arrives it
+   * is filled in here and decides the order, so every tab ends up agreeing on
+   * who was first (decision 0012).
    */
   addWinner: (winner) => {
     const { winners } = get();
-    if (winners.some((w) => w.playerId === winner.playerId)) return;
-    const pos = winner.finishPosition;
-    const at = pos === undefined
-      ? -1
-      : winners.findIndex((w) => w.finishPosition !== undefined && w.finishPosition > pos);
-    const next = [...winners];
-    const entry = { ...winner, heardAt: winner.heardAt ?? Date.now() };
-    if (at === -1) next.push(entry);
-    else next.splice(at, 0, entry);
+    const known = winners.find((w) => w.playerId === winner.playerId);
+    if (known && (winner.finishPosition === undefined || winner.finishPosition === known.finishPosition)) return;
+    const next = known
+      ? winners.map((w) => (w === known ? { ...w, finishPosition: winner.finishPosition } : w))
+      : [...winners, { ...winner, heardAt: winner.heardAt ?? Date.now() }];
+    // Stable, so winners the database has not placed yet stay last, in order.
+    next.sort((a, b) => (a.finishPosition ?? Number.MAX_SAFE_INTEGER) - (b.finishPosition ?? Number.MAX_SAFE_INTEGER));
     set({ winners: next });
   },
 

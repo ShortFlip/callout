@@ -11,14 +11,15 @@ Browser (Player) ←→ Supabase Realtime Channel ←→ Browser (Host)
 
 No server code runs in the game loop. Win verification is **client-side**: the
 claimant's own tab detects the pattern, claims it, and the claim is broadcast to
-everyone. There is no Edge Function and no server authority over the result.
+everyone. There is no Edge Function and no server authority over the result,
+except its place: `claim_win()` decides who was first (decision 0012).
 That is a deliberate call for a three-friend honor-system game — see decision 0002 and issue #1.
 
 ## Real-time Game Sync
 Each game room subscribes to a Supabase Realtime channel: `room:{roomCode}`.
 Broadcasts are sent from `RoomClient.tsx` and received in `useRealtimeRoom`:
 `game_started`, `item_called`, `mark_updated`, `bingo_confirmed` (sent by the
-winner's own tab), `bingo_retracted` (the winner unmarked), `cards_swapped`,
+winner's own tab, again once the database gives the place), `bingo_retracted` (the winner unmarked), `cards_swapped`,
 `style_changed`, `host_changed`, `room_closed`. Join/leave is Presence `sync`. A
 `postgres_changes` subscription on `rooms` and `games` replays a missed broadcast.
 The payload types live in `useRealtimeRoom.ts`.

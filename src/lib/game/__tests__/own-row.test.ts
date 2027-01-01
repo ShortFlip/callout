@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/lib/supabase/types';
-import { ensureOwnRow, rowsLanded, writeOwnRow } from '../own-row';
+import { claimWin, ensureOwnRow, rowsLanded, writeOwnRow } from '../own-row';
 
 interface Row {
   game_id: string;
@@ -123,5 +123,37 @@ describe('writeOwnRow', () => {
     expect(rows[0]).toMatchObject({ marks: [5], won: true });
     expect(rows[1]).toMatchObject({ marks: [7] });
     expect(rows[2]).toMatchObject({ game_id: 'g1', player_id: 'me', marks: [1] });
+  });
+});
+
+describe('claimWin', () => {
+  const key = { gameId: 'g1', playerId: 'amy' };
+  const win = { claimId: 'c1', pattern: 'row' as const, marks: [0, 1, 2], bingoTimeMs: 1000 };
+  /** claim_win answers in turn; upserts are counted. */
+  function fake(answers: { data: number | null; error: unknown }[]) {
+    const upsert = vi.fn(() => ({ abortSignal: async () => ({ error: null }) }));
+    const rpc = vi.fn(() => ({ abortSignal: async () => answers.shift() }));
+    return { upsert, rpc, client: { rpc, from: () => ({ upsert }) } as unknown as SupabaseClient<Database> };
+  }
+  const signal = new AbortController().signal;
+  const claim = (client: SupabaseClient<Database>) => claimWin(client, key, win, [{ text: 'x' }], signal);
+
+  it('returns the place the database gave', async () => {
+    const { client, upsert } = fake([{ data: 2, error: null }]);
+    expect(await claim(client)).toBe(2);
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('creates a missing row, then claims again', async () => {
+    const { client, upsert } = fake([{ data: null, error: null }, { data: 1, error: null }]);
+    expect(await claim(client)).toBe(1);
+    expect(upsert).toHaveBeenCalledOnce();
+  });
+
+  it('reports a failure without touching the row, so the caller retries', async () => {
+    const { client, upsert, rpc } = fake([{ data: null, error: { message: 'boom' } }]);
+    expect(await claim(client)).toBeNull();
+    expect(upsert).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledOnce();
   });
 });
