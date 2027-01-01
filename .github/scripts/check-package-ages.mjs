@@ -29,6 +29,8 @@ function packagesIn(file) {
   const found = new Map();
   for (const [where, entry] of Object.entries(packages)) {
     if (where === '') continue; // the app itself
+    // Ships inside its parent's file, so the parent's hash and age cover it.
+    if (entry.inBundle) continue;
     // `name` is there only when the folder is an alias (npm:other-package).
     const name = entry.name ?? where.split('node_modules/').pop();
     const { version, resolved, integrity } = entry;

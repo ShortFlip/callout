@@ -4,7 +4,8 @@
 # morning for updates that were held overnight.
 #
 # Needs: GH_TOKEN, REPO (owner/name), and master checked out as the working
-# folder (its package-lock.json is what an update is compared with). HOUR overrides the Pacific hour in tests.
+# folder (its package-lock.json is what an update is compared with).
+# HOUR overrides the Pacific hour in tests.
 set -euo pipefail
 
 # Quiet hours hold the MERGE, not the deploy. Holding only the deploy would

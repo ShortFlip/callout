@@ -29,8 +29,8 @@ on:
 # the newest waiting run, which is the one worth deploying anyway).
 # Least privilege for the job's GITHUB_TOKEN: it only checks the repo out.
 # Deploys authenticate to Cloudflare with a secret of the `production`
-# environment, which GitHub hands only to jobs running on master. Only `report`, which
-# runs no npm code, may write, and only issues.
+# environment, which GitHub hands only to jobs running on master. Only
+# `report`, which runs no npm code, may write, and only issues.
 permissions:
   contents: read
 
