@@ -45,14 +45,14 @@ async function rest(query, init = {}) {
   return res.json();
 }
 
-/** A new lobby hosted by seat 0, copied from the fixture game's settings, on the fixture's card unless one is named. */
-async function makeRoom(templateId) {
+/** A new lobby hosted by seat 0, on the fixture game's card and settings unless others are given. */
+async function makeRoom(templateId, oddSettings) {
   const [fixture] = await rest('rooms?select=*&join_code=eq.GAME22');
   const code = Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ'[Math.floor(Math.random() * 23)]).join('');
   const { template_id, settings, host_id } = fixture;
   const [room] = await rest('rooms', {
     method: 'POST',
-    body: JSON.stringify({ template_id: templateId ?? template_id, settings, host_id, join_code: code, name: 'Gate', status: 'waiting' }),
+    body: JSON.stringify({ template_id: templateId ?? template_id, settings: { ...settings, ...oddSettings }, host_id, join_code: code, name: 'Gate', status: 'waiting' }),
   });
   return room;
 }
@@ -110,8 +110,8 @@ async function openWindow(seat, room, address = `/room/${room.join_code}`) {
   return w;
 }
 
-async function startGame(seats, templateId) {
-  const room = await makeRoom(templateId);
+async function startGame(seats, templateId, oddSettings) {
+  const room = await makeRoom(templateId, oddSettings);
   const windows = await Promise.all(seats.map((seat) => openWindow(seat, room)));
   await windows[0].button('Start Game').click({ timeout: 45_000 });
   await Promise.all(windows.map((w) => w.ready()));
@@ -355,9 +355,31 @@ const GAMES = {
       gate('and the marks are still saved', (await rowOf(room, 1)).marks === 2, await rowOf(room, 1));
     };
 
+    const rules = async () => {
+      const lobby = await openWindow(0, await makeRoom(undefined, { winPatterns: {} }));
+      gate('the lobby opens when the win patterns are not a list', await opens(lobby, lobby.button('Start Game')));
+      const { windows: [host, friend] } = await startGame([0, 3], undefined, { winPatterns: {} });
+      await friend.tap(0, 1, 2, 3, 4);
+      gate('and a row still wins that night', await until(async () => (await host.store()).winners === 1), await host.store());
+    };
+
+    const calls = async () => {
+      const { room, windows: [host, friend] } = await startGame([0, 3]);
+      await friend.tap(0, 1);
+      await until(async () => (await rowOf(room, 3)).marks === 2);
+      const order = () => friend.page.evaluate(() => JSON.stringify(window.__callout.getState().callList));
+      const before = await order();
+      const [game] = await roundsOf(room);
+      await rest(`games?id=eq.${game.id}`, { method: 'PATCH', body: JSON.stringify({ call_list: {} }) });
+      await Promise.all([host, friend].map((w) => w.page.reload()));
+      const open = await Promise.all([host, friend].map((w) => opens(w, w.page.locator('.call-flip button').first())));
+      gate('the board opens when the call list is not a list', open.every(Boolean), open);
+      gate('and the call order and marks are unchanged', (await order()) === before && (await friend.store()).marks === 2);
+    };
+
     try {
       // Each part reports for itself, so one failing does not hide the others.
-      await Promise.all(Object.entries({ home, history, start, live }).map(([part, play]) =>
+      await Promise.all(Object.entries({ home, history, start, live, rules, calls }).map(([part, play]) =>
         play().catch((err) => gate(`odd saved data: ${part}`, false, { error: err.message.split('\n')[0] }))));
     } finally {
       await rest(`card_templates?id=eq.${oddCard.id}`, { method: 'PATCH', body: JSON.stringify({ saved: false }) });

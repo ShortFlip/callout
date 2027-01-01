@@ -4,10 +4,11 @@ import type { Database } from '@/lib/supabase/types';
 import type { GameStartedPayload } from '@/types/game';
 import { useGameStore } from '@/stores/gameStore';
 import { withRetry } from '@/lib/utils/retry';
+import { generateCallList } from './call-list';
 import { generateCard } from './shuffle';
 import { loadGamePlayers } from './game-players';
 import { ensureOwnRow } from './own-row';
-import { parseSquares, parseStyles } from '@/lib/card-data';
+import { parseCallList, parseSquares, parseStyles, parseWinPatterns } from '@/lib/card-data';
 
 /**
  * Put this tab on a newly started round: the store, my card, then my row.
@@ -26,9 +27,12 @@ export async function enterRound(
 ): Promise<void> {
   // A live message is JSON like any row. Squares keep their positions, so the
   // call list still points at the right ones.
+  const templateItems = parseSquares(message.templateItems);
   const payload: GameStartedPayload = {
     ...message,
-    templateItems: parseSquares(message.templateItems),
+    templateItems,
+    callList: parseCallList(message.callList) ?? generateCallList(templateItems.length, message.seed),
+    winPatterns: parseWinPatterns(message.winPatterns),
     cardStyles: parseStyles(message.cardStyles),
   };
   const { gameId, initGame, setMyCard } = useGameStore.getState();

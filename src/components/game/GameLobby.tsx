@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { LoadError } from '@/components/layout/LoadError';
 import { retryRead } from '@/lib/utils/retry';
-import { parseCardRow } from '@/lib/card-data';
+import { parseCardRow, parseWinPatterns } from '@/lib/card-data';
 import type { Room, RoomSettings, GameStartedPayload } from '@/types/game';
 import type { PresencePlayer, ConnectionState } from '@/hooks/useRealtimeRoom';
 import type { CardTemplate } from '@/types/card';
@@ -144,7 +144,7 @@ export function GameLobby({
   const seats = buildSeats(presentPlayers, crew, room.host_id);
   const missing = seats.filter((s) => !s.present);
   const settings = room.settings as Partial<RoomSettings> | null;
-  const patterns = settings?.winPatterns ?? [];
+  const patterns = parseWinPatterns(settings?.winPatterns);
 
   // Wide layout (2026-10-05): the code, invite and Start in a left column; who
   // is here, tonight's card and the rules on the right. Fixed to the window

@@ -40,6 +40,18 @@ describe('ownStorageUrl', () => {
     expect(ownStorageUrl(`${BASE}/storage/v1/object/public/avatars/x.png`, 'avatars', '')).toBeNull();
   });
 
+  it.each(['"', "'", '(', ')', '\\', ' ', '\n', '\t', '\u0000', '<', '>'])('refuses %j in the path, query or fragment', (bad) => {
+    const file = `${BASE}/storage/v1/object/public/game-logos/p1/t1`;
+    for (const url of [`${file}${bad}x.png`, `${file}.png?t=${bad}1`, `${file}.png#${bad}color`]) {
+      expect(ownStorageUrl(url, 'game-logos', BASE)).toBeNull();
+    }
+  });
+
+  it('returns the address that was checked, not the text it came from', () => {
+    const climbs = `${BASE}/storage/v1/object/public/avatars/../game-logos/t1.png`;
+    expect(ownStorageUrl(climbs, 'game-logos', BASE)).toBe(`${BASE}/storage/v1/object/public/game-logos/t1.png`);
+  });
+
   it('defaults to NEXT_PUBLIC_SUPABASE_URL, so the dev:mock origin passes', () => {
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', MOCK);
     const mockAvatar = `${MOCK}/storage/v1/object/public/avatars/p1.png`;
@@ -66,6 +78,7 @@ describe('discordAvatarUrl', () => {
     expect(discordAvatarUrl('https://cdn.discordapp.com/attachments/1/2/x.png')).toBeNull();
     expect(discordAvatarUrl('https://cdn.discordapp.com.evil.com/avatars/1/ab.png')).toBeNull();
     expect(discordAvatarUrl('http://cdn.discordapp.com/avatars/1/ab.png')).toBeNull();
+    expect(discordAvatarUrl('https://cdn.discordapp.com/avatars/1/ab.png?x="),url(')).toBeNull();
     expect(discordAvatarUrl(null)).toBeNull();
   });
 });

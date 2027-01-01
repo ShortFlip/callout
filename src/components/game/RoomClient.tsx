@@ -29,7 +29,7 @@ import { shouldRetractWin } from '@/lib/game/retract';
 import { createWaker, retryUntilLanded, withRetry, RETRY_DELAYS_MS } from '@/lib/utils/retry';
 import { resolveRestoredCard, computeBingoTimeMs } from '@/lib/game/restore';
 import { ensureOwnRow, writeOwnRow } from '@/lib/game/own-row';
-import { parseMarks, parseSquares } from '@/lib/card-data';
+import { parseCallList, parseMarks, parseSquares } from '@/lib/card-data';
 import type { Json, Tables } from '@/lib/supabase/types';
 import type { Room, WinPattern, GameStartedPayload } from '@/types/game';
 import type { SquareItem } from '@/types/card';
@@ -364,8 +364,9 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
       seed: game.seed,
       roundNumber: game.round_number,
       // The persisted call list wins over a regenerated one — it's what the
-      // host has actually been calling from.
-      callList: game.call_list as number[],
+      // host has actually been calling from. An unreadable one is dealt again
+      // from the same seed.
+      callList: parseCallList(game.call_list) ?? setup.callList,
       templateItems: items,
       boardSize: restored.boardSize,
       freeSpace: restored.freeSpace,

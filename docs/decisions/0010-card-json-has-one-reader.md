@@ -16,6 +16,12 @@
      write these values back, so an unfamiliar key must survive the trip.
   4. Card colors are hex. A new preset in another format needs `isHexColor`
      widened first, or its colors are dropped.
+  5. `games.call_list`, `rooms.settings.winPatterns` and the same fields in a
+     `game_started` message are read through the same file. One bad entry
+     spoils a call list, because `calls_made` counts along it: it is dealt again
+     from the round's seed. A new win pattern must be added to
+     `PLAYABLE_PATTERNS`, or rooms that use it fall back to row, column and
+     diagonal.
 - **Code site:** `src/lib/card-data.ts`, `src/lib/__tests__/card-data.test.ts`,
   `scripts/gates/boards-and-rounds.mjs` (`odd saved data`)
 
@@ -23,3 +29,8 @@ Your own card with an unreadable square is dealt again from the round's seed, so
 a game swap on it is lost. A friend's shows that square blank. No check
 constraint was added to the columns: it would need a hand-run migration and
 would not cover live messages.
+
+Rule 5 was added later the same day. Before it, the gate's two new parts (`rules` and
+`calls`) showed the error page in the lobby and on the board; after it they pass.
+A call list dealt again matches the old one unless the card was edited since the
+round started.
