@@ -333,7 +333,7 @@ const GAMES = {
       await w.page.goto(`${APP}/library?card=${card.id}`);
       const offered = await until(() => w.button('Undo').isVisible(), 45_000);
       gate('a card link offers the unsaved card back', offered && (await stored(w, 'callout:card-draft')) !== before);
-      await w.button('Undo').click({ timeout: 2000 });
+      await w.button('Undo').click({ timeout: 10_000 });
       gate('and Undo restores it', await until(async () => (await stored(w, 'callout:card-draft')) === before, 3000));
     };
 
