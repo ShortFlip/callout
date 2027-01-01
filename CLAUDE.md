@@ -138,6 +138,7 @@ Read the file before changing the code it names. Each keeps the original text ve
 - Never call `removeChannel` inside that channel's own status callback; a dropped channel goes through `createChannelDropper` (once, on a microtask) and only its first report moves the backoff — docs/decisions/0006-dropped-channel-removed-once.md
 - Every PR plays the game gate, every deploy is checked live and rolled back if broken, quiet hours hold the merge (not the deploy), and only minor and patch are safe; a migration must still work with the version before it — docs/decisions/0008-safe-updates.md
 - Only logins ticked in `public.friends` can read or write anything; every new table needs the restrictive `friends only` policy; room channels are `private: true` and "Allow public access" stays off; the server never refreshes a login — docs/decisions/0009-friends-only.md
+- Card JSON (`items`, `styles`, `card_data`, `marks`, and live messages carrying them) is read only through `src/lib/card-data.ts`, never cast; a bad square is blanked in place, never removed; card colors are hex — docs/decisions/0010-card-json-has-one-reader.md
 
 ### Plans
 

@@ -1,3 +1,4 @@
+import { parseWholeCard } from '@/lib/card-data';
 import type { SquareItem } from '@/types/card';
 
 /** What the rejoin path needs to put a player back on the card they had. */
@@ -20,22 +21,25 @@ export interface RestoredCard {
  * Board size and free space are read off the stored card too, for the same
  * reason: win detection must walk the grid the player is looking at, not the
  * grid the edited template would produce.
+ *
+ * A card with even one unreadable square is regenerated whole: the seed gives
+ * back the card as dealt, minus any mid-round game swap or template edit since.
  */
 export function resolveRestoredCard(
   cardData: unknown,
   fallback: { boardSize: number; freeSpace: boolean },
   regenerate: () => SquareItem[],
 ): RestoredCard {
-  if (Array.isArray(cardData) && cardData.length > 0) {
-    const side = Math.round(Math.sqrt(cardData.length));
+  const card = parseWholeCard(cardData);
+  if (card) {
+    const side = Math.round(Math.sqrt(card.length));
     // A non-square length means the row is corrupt or half-written; trusting
     // it would break every row/column check, so fall through to regeneration.
-    if (side * side === cardData.length) {
-      const card = cardData as SquareItem[];
+    if (side * side === card.length) {
       return {
         card,
         boardSize: side,
-        freeSpace: card.some((item) => item?.isFreeSpace === true),
+        freeSpace: card.some((item) => item.isFreeSpace === true),
       };
     }
   }

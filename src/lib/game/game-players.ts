@@ -5,6 +5,7 @@ import type { Database } from '@/lib/supabase/types';
 import type { WinPattern } from '@/types/game';
 import { checkWin, freeIndexOf } from './win-detection';
 import { staleWinnerIds } from './retract';
+import { parseMarks, parseSquares, parseWholeCard } from '@/lib/card-data';
 import { CATCH_UP_WINNER_GRACE_MS, readMayOverwrite, type CatchUpGuard } from '@/lib/realtime/catch-up';
 
 /** One read of every player's row in a round. Null when it failed (logged here). */
@@ -173,8 +174,8 @@ export function applyGamePlayers(
         playerId: row.player_id,
         displayName: profile?.display_name ?? 'Player',
         avatarUrl: profile?.avatar_url ?? null,
-        card: (row.card_data ?? []) as OtherPlayer['card'],
-        marks: keepLiveMarks ? existing.marks : (row.marks ?? []) as number[],
+        card: parseSquares(row.card_data),
+        marks: keepLiveMarks ? existing.marks : parseMarks(row.marks),
         won: keepLiveWin ? existing.won : row.won,
         finishPosition: keepLiveWin ? existing.finishPosition : row.finish_position,
         synced: true,
@@ -185,8 +186,9 @@ export function applyGamePlayers(
 
   if (includeMyCard) {
     const own = rows.find((row) => row.player_id === selfPlayerId);
-    const ownCard = own?.card_data as OtherPlayer['card'] | null | undefined;
-    // An empty or missing row is "not written yet", never "my card is blank".
-    if (Array.isArray(ownCard) && ownCard.length > 0) store.setMyCard(ownCard);
+    // An empty or missing row is "not written yet", never "my card is blank",
+    // and an unreadable one must not replace the good card on screen.
+    const ownCard = parseWholeCard(own?.card_data);
+    if (ownCard) store.setMyCard(ownCard);
   }
 }

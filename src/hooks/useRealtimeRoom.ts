@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
 import { enterRound } from '@/lib/game/enter-round';
+import { parseMarks } from '@/lib/card-data';
 import { loadGamePlayers } from '@/lib/game/game-players';
 import { useGameStore } from '@/stores/gameStore';
 import { enqueuePending, pendingKey, shouldFlushPending, type PendingBroadcast } from '@/lib/realtime/pending-key';
@@ -286,8 +287,10 @@ export function useRealtimeRoom(
             process.env.NODE_ENV !== 'production'
             && (window as unknown as { __calloutDropMarks?: boolean }).__calloutDropMarks
           ) return;
+          // Ignored rather than read as an empty board: the catch-up read has the real marks.
+          if (!Array.isArray(payload.marks)) return;
           markHeardAtRef.current.set(payload.playerId, Date.now());
-          useGameStore.getState().setOtherMarks(payload.playerId, payload.marks);
+          useGameStore.getState().setOtherMarks(payload.playerId, parseMarks(payload.marks));
         })
 
         // The host swapped one game's unmarked squares for another's on every

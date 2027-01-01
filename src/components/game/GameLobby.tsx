@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { LoadError } from '@/components/layout/LoadError';
 import { retryRead } from '@/lib/utils/retry';
+import { parseCardRow } from '@/lib/card-data';
 import type { Room, RoomSettings, GameStartedPayload } from '@/types/game';
 import type { PresencePlayer, ConnectionState } from '@/hooks/useRealtimeRoom';
 import type { CardTemplate } from '@/types/card';
@@ -30,7 +31,7 @@ function readTemplate(templateId: string) {
       .eq('id', templateId)
       .single();
     if (error) throw error;
-    return data;
+    return parseCardRow(data);
   });
 }
 

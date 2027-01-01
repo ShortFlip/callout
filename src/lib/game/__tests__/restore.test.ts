@@ -13,7 +13,7 @@ describe('resolveRestoredCard', () => {
     const stored = generateCard(pool(30), 'seed', 'player-a', 5, 'full', true);
     const regenerate = vi.fn(() => pool(25, 'fresh'));
     const result = resolveRestoredCard(stored, FALLBACK, regenerate);
-    expect(result.card).toBe(stored);
+    expect(result.card).toEqual(stored);
     expect(regenerate).not.toHaveBeenCalled();
   });
 
@@ -45,6 +45,8 @@ describe('resolveRestoredCard', () => {
     ['empty', []],
     ['not an array', { cells: [] }],
     ['a non-square length', pool(24)],
+    ['all nulls', Array(25).fill(null)],
+    ['a card with one unreadable square', [...pool(24), { text: { a: 1 } }]],
   ])('regenerates when card_data is %s', (_label, cardData) => {
     const fresh = pool(25, 'fresh');
     const result = resolveRestoredCard(cardData, FALLBACK, () => fresh);

@@ -1,5 +1,6 @@
 import { generateCallList } from './call-list';
 import { withStylePreset } from '@/lib/card-styles';
+import { parseSquares, parseStyles } from '@/lib/card-data';
 import type { SquareItem, CardStyles } from '@/types/card';
 import type { WinPattern, GameMode } from '@/types/game';
 
@@ -46,7 +47,7 @@ export function buildGameSetup(
   // when free space is on) and legacy templates saved before the April-10 fix.
   // generateCard applies the same content filter, so the card and the call list
   // stay index-aligned.
-  const items = (template.items as SquareItem[]).filter(
+  const items = parseSquares(template.items).filter(
     (item) => item.text?.trim() || item.imageUrl,
   );
 
@@ -64,6 +65,6 @@ export function buildGameSetup(
     gameMode: settings.gameMode ?? 'honor',
     // The host's mid-game Style pick (rooms.settings.stylePreset) wins over the
     // card's own colours, so New Round and a rejoin keep it for the night.
-    cardStyles: withStylePreset((template.styles as CardStyles) ?? {}, settings.stylePreset),
+    cardStyles: withStylePreset(parseStyles(template.styles), settings.stylePreset),
   };
 }
