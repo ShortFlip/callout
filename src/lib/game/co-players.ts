@@ -27,8 +27,8 @@ export async function loadMyRoomIds(
 /**
  * Every game_players row from every round of every room I have played in,
  * unwrapped. The friend group is everyone who has shared a room with me
- * (Decision B), so this one read feeds the leaderboard and Home's crew,
- * last-night and champ tiles.
+ * (Decision B), so this one read feeds the leaderboard and Home's
+ * win tally.
  *
  * Throws on a failed read; callers decide how to show it.
  */
@@ -48,7 +48,7 @@ export async function loadCoPlayerRecords(myId: string): Promise<LeaderboardReco
       .from('game_players')
       .select(`
         player_id, won, bingo_time_ms,
-        games!inner ( id, room_id, status, started_at ),
+        games!inner ( room_id, status ),
         players!game_players_player_id_fkey (
           display_name, avatar_url
         )
@@ -62,7 +62,7 @@ export async function loadCoPlayerRecords(myId: string): Promise<LeaderboardReco
   for (const record of data) {
     const p = record.players as { display_name: string; avatar_url: string | null } | null;
     if (!p) continue;
-    const g = record.games as unknown as { id: string; room_id: string; status: string; started_at: string | null } | null;
+    const g = record.games as unknown as { status: string } | null;
     records.push({
       playerId: record.player_id,
       displayName: p.display_name,
@@ -70,9 +70,6 @@ export async function loadCoPlayerRecords(myId: string): Promise<LeaderboardReco
       won: record.won,
       bingoTimeMs: record.bingo_time_ms,
       gameStatus: g?.status ?? null,
-      gameId: g?.id,
-      roomId: g?.room_id,
-      startedAt: g?.started_at ?? null,
     });
   }
   return records;

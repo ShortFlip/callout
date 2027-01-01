@@ -14,6 +14,8 @@ interface WinBannerProps {
   currentPlayerId: string;
   /** The first winner's picture. */
   avatarUrl: string | null;
+  /** The night is over: name the round that decided it instead of shouting bingo again. */
+  finishedRound?: number;
 }
 
 /**
@@ -24,11 +26,11 @@ interface WinBannerProps {
  * can still happen (DESIGN.md: "Never cover my board with a modal I have to
  * dismiss while the round is still live").
  */
-export function WinBanner({ winners, patternLabel, currentPlayerId, avatarUrl }: WinBannerProps) {
+export function WinBanner({ winners, patternLabel, currentPlayerId, avatarUrl, finishedRound }: WinBannerProps) {
   const [first, second] = winners;
   if (!first) return null;
   const mine = first.playerId === currentPlayerId;
-  const title = mine ? 'You Got Bingo!' : `${first.displayName} Got Bingo!`;
+  const title = `${mine ? 'You' : first.displayName} ${finishedRound ? `Won Round ${finishedRound}` : 'Got Bingo'}!`;
 
   return (
     <div
@@ -52,7 +54,11 @@ export function WinBanner({ winners, patternLabel, currentPlayerId, avatarUrl }:
         title={title}
         className={cn(
           'relative max-w-[62vw] truncate leading-[1.1] font-semibold',
-          mine ? 'text-[5.5rem]' : title.length > 18 ? 'text-[3rem]' : 'text-[4.75rem]',
+          // The vw caps keep the longer Game Over line whole in a narrow window.
+          mine ? 'text-[min(5.5rem,6.9vw)]'
+            : title.length > 28 ? 'text-[min(2.25rem,2.8vw)]'
+            : title.length > 18 ? 'text-[min(3rem,4vw)]'
+            : 'text-[min(4.75rem,6vw)]',
         )}
       >
         {title}
@@ -61,7 +67,7 @@ export function WinBanner({ winners, patternLabel, currentPlayerId, avatarUrl }:
         <div data-clear className="min-w-0">
           <b className="block truncate text-[1.75rem] leading-tight font-semibold">{patternLabel}</b>
           <span className="block truncate">
-            {!second ? 'Second Is Still Open'
+            {!second ? (finishedRound ? 'First Place' : 'Second Is Still Open')
               : second.playerId === currentPlayerId ? 'You Took Second'
               : `${second.displayName} Took Second`}
           </span>

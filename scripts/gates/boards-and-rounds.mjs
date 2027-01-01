@@ -481,11 +481,16 @@ const GAMES = {
       };
       await a.tap(...ROW);
       await until(async () => stuck !== null);
+      // The round never stopped being active here, so only the take-back's own
+      // answer says it was saved. The friend hears of it separately.
+      const takenBack = a.page.waitForResponse((res) => isRetract(res.request()) && res.ok());
       await a.tap(4);
-      await until(async () => (await placesOf(room)).status === 'active' && (await rowOf(room, 0)).marks === 4);
+      await takenBack;
+      gate('a win taken back leaves the other screen', await until(async () => (await order(b)).length === 0), await order(b));
       await fetch(stuck.url, stuck);
-      const row = await rowOf(room, 0);
-      gate('a late save cannot bring back a win', !row.won && row.round === 'active' && row.marks === 4 && (await order(b)).length === 0, row);
+      await sleep(1000); // long enough for a revived win to reach the other screen
+      const [row, seen] = [await rowOf(room, 0), await order(b)];
+      gate('a late save cannot bring back a win', !row.won && row.round === 'active' && row.marks === 4 && seen.length === 0, { ...row, seen });
     };
 
     await Promise.all(Object.entries({ together, ghost, 'late take-back': handover('take-back'), 'late win': handover('win'), twice }).map(([part, play]) =>

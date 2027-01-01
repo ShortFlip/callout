@@ -1,5 +1,8 @@
+'use client';
+
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { History, LibraryBig, Plus, Trophy } from 'lucide-react';
 import { CalloutMark } from '@/components/layout/CalloutMark';
 import { IconLink } from '@/components/ui/icon-button';
@@ -35,14 +38,16 @@ export function TopBar({ left, children, right }: TopBarProps) {
   );
 }
 
-/** Where to go when you are not in a round. */
+/** Where to go when you are not in a round. The page you are on is in your color. */
 export function MainNav() {
+  const path = usePathname();
+  const here = (href: string) => ({ href, on: path === href, 'aria-current': path === href ? ('page' as const) : undefined });
   return (
     <nav className="flex gap-2" aria-label="Main">
       <IconLink href="/library?new" icon={Plus} label="New Card" />
-      <IconLink href="/library" icon={LibraryBig} label="Library" />
-      <IconLink href="/leaderboard" icon={Trophy} label="Leaderboard" />
-      <IconLink href="/history" icon={History} label="History" />
+      <IconLink {...here('/library')} icon={LibraryBig} label="Library" />
+      <IconLink {...here('/leaderboard')} icon={Trophy} label="Leaderboard" />
+      <IconLink {...here('/history')} icon={History} label="History" />
     </nav>
   );
 }

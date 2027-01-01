@@ -13,7 +13,7 @@ import { BoardSkeleton } from '@/components/board/BoardSkeleton';
 import { useRealtimeRoom } from '@/hooks/useRealtimeRoom';
 import { usePlayer } from '@/hooks/usePlayer';
 import { useHostGone, useRoomHost } from '@/hooks/useRoomHost';
-import { useGameStore, type GameWinner } from '@/stores/gameStore';
+import { useGameStore } from '@/stores/gameStore';
 import { createClient } from '@/lib/supabase/client';
 import { generateCard } from '@/lib/game/shuffle';
 import { buildGameSetup } from '@/lib/game/game-setup';
@@ -33,7 +33,7 @@ import { resolveRestoredCard, computeBingoTimeMs } from '@/lib/game/restore';
 import { claimWin, ensureOwnRow, writeOwnRow } from '@/lib/game/own-row';
 import { parseCallList, parseMarks, parseSquares } from '@/lib/card-data';
 import type { Json, Tables } from '@/lib/supabase/types';
-import type { Room, WinPattern, GameStartedPayload } from '@/types/game';
+import type { Room, GameStartedPayload } from '@/types/game';
 import type { SquareItem } from '@/types/card';
 
 /** New Round stays disabled at least this long after a click. */
@@ -185,54 +185,6 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
       refreshRoom();
     }
   }, [gameId, initialRoom.status, refreshRoom]);
-
-  // A finished room never runs the round restore (that is for rooms still
-  // playing), so after a refresh the store is empty and Game Over read
-  // "Round 0" with no winner. Read the last round and its winners into local
-  // state, NOT the store: a gameId in the store on a non-playing room trips
-  // the router.refresh effect above.
-  const [finishedRound, setFinishedRound] = useState<{ roundNumber: number; winners: GameWinner[] } | null>(null);
-  useEffect(() => {
-    if (initialRoom.status !== 'finished' || useGameStore.getState().gameId) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const supabase = createClient();
-        // Latest by started_at, same as restoreLatestRound: round_number is not
-        // unique in older data.
-        const { data: game, error: gameError } = await supabase
-          .from('games')
-          .select('id, round_number, win_pattern')
-          .eq('room_id', initialRoom.id)
-          .order('started_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        if (gameError) throw gameError;
-        if (!game || cancelled) return;
-        const { data: rows, error: rowsError } = await supabase
-          .from('game_players')
-          .select('player_id, finish_position, win_pattern, players!game_players_player_id_fkey(display_name)')
-          .eq('game_id', game.id)
-          .eq('won', true);
-        if (rowsError) throw rowsError;
-        if (cancelled) return;
-        const winners = (rows ?? [])
-          .sort((a, b) => (a.finish_position ?? Infinity) - (b.finish_position ?? Infinity))
-          .map((row) => ({
-            playerId: row.player_id,
-            displayName: (row.players as { display_name: string } | null)?.display_name ?? 'Player',
-            // Rows saved before win_pattern existed have only the round's.
-            pattern: ((row.win_pattern ?? game.win_pattern) as WinPattern | null) ?? 'row',
-            finishPosition: row.finish_position ?? undefined,
-          }));
-        setFinishedRound({ roundNumber: game.round_number, winners });
-      } catch (err) {
-        console.error('Failed to read the last round:', err);
-        toast.error("Couldn't load the last round's result.");
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [initialRoom.status, initialRoom.id]);
 
   // Guards restoreLatestRound: the mount effect, a games INSERT and a regained
   // SUBSCRIBED can all ask for it within a second of each other. A request
@@ -1024,10 +976,8 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
       <GameOver
         room={initialRoom}
         currentPlayerId={player.id}
-        presentPlayers={presentPlayers}
         hostId={host.id}
         hostOffer={hostOffer}
-        finishedRound={finishedRound}
         // Host can restart from the finished state; GameOver hides the button
         // for non-hosts and shows a "waiting for the host" line instead.
         onNewRound={handleNewRound}

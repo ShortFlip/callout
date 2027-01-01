@@ -188,3 +188,24 @@ export function winCells(marks: Set<number>, boardSize: number, freeIndex: numbe
   if (line?.remaining === 0) return new Set(line.cells);
   return freeIndex === null ? marks : new Set([...marks, freeIndex]);
 }
+
+/** What to call a win whose line cannot be read off the board. */
+const PATTERN_NAMES: Record<string, string> = {
+  row: 'Row',
+  column: 'Column',
+  diagonal: 'Diagonal',
+  four_corners: 'Four Corners',
+  blackout: 'Blackout',
+  custom: 'Custom Pattern',
+};
+
+/**
+ * Which line won, not merely which pattern: `Column 2` beats `Column`. Marks
+ * that have not arrived, or a pattern that is not a line, leave the pattern's name.
+ */
+export function winLabel(marks: number[], boardSize: number, freeIndex: number | null, pattern: string): string {
+  // These can finish a row on the way, and the row is not what won.
+  if (pattern === 'blackout' || pattern === 'four_corners') return PATTERN_NAMES[pattern];
+  const line = bestLine(new Set(marks), boardSize, freeIndex);
+  return line?.remaining === 0 ? lineName(line.kind, line.index) : PATTERN_NAMES[pattern] ?? 'Bingo';
+}

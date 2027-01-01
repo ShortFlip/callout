@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { checkWin, bestLine, bestLineLabel, freeIndexOf, winCells } from '../win-detection';
+import { checkWin, bestLine, bestLineLabel, freeIndexOf, winCells, winLabel } from '../win-detection';
 import { generateCard } from '../shuffle';
 import type { WinPattern } from '@/types/game';
 
@@ -164,5 +164,23 @@ describe('off-centre free space', () => {
     const r = Math.floor(free / 3);
     const rest = [0, 1, 2].map((c) => r * 3 + c).filter((i) => i !== free);
     expect(checkWin(new Set(rest), 3, ['row'], free)).toBe('row');
+  });
+});
+
+describe('winLabel', () => {
+  it('names the finished line, FREE included', () => {
+    expect(winLabel([10, 11, 13, 14], 5, 12, 'row')).toBe('Row 3');
+    expect(winLabel([0, 4, 8], 3, null, 'diagonal')).toBe('Diagonal');
+  });
+
+  it('never names a blackout or four corners after a row it also finished', () => {
+    expect(winLabel(Array.from({ length: 25 }, (_, i) => i), 5, null, 'blackout')).toBe('Blackout');
+    expect(winLabel([0, 1, 2, 3, 4, 20, 24], 5, null, 'four_corners')).toBe('Four Corners');
+  });
+
+  it('falls back to the pattern when the line is not on the board', () => {
+    expect(winLabel([], 5, 12, 'column')).toBe('Column');
+    expect(winLabel([0, 4, 20, 24], 5, 12, 'four_corners')).toBe('Four Corners');
+    expect(winLabel([], 5, null, 'something else')).toBe('Bingo');
   });
 });
