@@ -469,12 +469,19 @@ const GAMES = {
 // `node boards-and-rounds.mjs "odd saved data"` plays only that one.
 const only = process.argv[2];
 if (only && !GAMES[only]) throw new Error(`No game called "${only}"`);
-await Promise.all(Object.entries(GAMES).filter(([name]) => !only || name === only).map(async ([name, play]) => {
-  try {
-    await play();
-  } catch (err) {
-    gate(name, false, { error: err.message.split('\n')[0] });
-  }
-}));
+// These wait for the others: on CI's two cores, more windows at once make the
+// timed games miss their clicks.
+const LAST = ['links and signing out'];
+async function playAll(names) {
+  await Promise.all(names.filter((name) => !only || name === only).map(async (name) => {
+    try {
+      await GAMES[name]();
+    } catch (err) {
+      gate(name, false, { error: err.message.split('\n')[0] });
+    }
+  }));
+}
+await playAll(Object.keys(GAMES).filter((name) => !LAST.includes(name)));
+await playAll(LAST);
 await browser.close();
 process.exit(failed ? 1 : 0);
