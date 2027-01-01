@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parseCardRow, parseMarks, parseSquares, parseStyles, parseWholeCard } from '@/lib/card-data';
+import {
+  parseCallList, parseCardRow, parseMarks, parseSquares, parseStyles, parseWholeCard, parseWinPatterns,
+} from '@/lib/card-data';
 import { CARD_PRESETS } from '@/lib/card-styles';
 import { applyGamePlayers, type GamePlayerRow } from '@/lib/game/game-players';
+import { generateCallList } from '@/lib/game/call-list';
 import { enterRound } from '@/lib/game/enter-round';
 import { buildGameSetup } from '@/lib/game/game-setup';
 import { generateCard } from '@/lib/game/shuffle';
@@ -72,6 +75,14 @@ describe('a good card comes out exactly as it went in', () => {
     expect(parseStyles({ legend: [future] }).legend).toEqual([future]);
   });
 
+  it('a call order and win patterns', () => {
+    const order = generateCallList(24, 'seed');
+    expect(parseCallList(order)).toEqual(order);
+    expect(parseCallList([])).toEqual([]);
+    expect(parseWinPatterns(['blackout'])).toEqual(['blackout']);
+    expect(parseWinPatterns(['four_corners', 'row'])).toEqual(['four_corners', 'row']);
+  });
+
   it('reads a square left blank on purpose as part of a whole card', () => {
     expect(parseWholeCard([{ text: '' }, { text: 'a' }])).toHaveLength(2);
   });
@@ -87,6 +98,17 @@ describe('a bad value costs only itself', () => {
     expect(parseSquares(value)).toEqual([]);
     expect(parseWholeCard(value)).toBeNull();
     expect(parseMarks(value)).toEqual([]);
+    expect(parseCallList(value)).toBeNull();
+    expect(parseWinPatterns(value)).toEqual(['row', 'column', 'diagonal']);
+  });
+
+  it('does not trust a call order with one bad entry', () => {
+    for (const bad of [null, '3', -1, 1.5]) expect(parseCallList([0, bad, 2])).toBeNull();
+  });
+
+  it('keeps the win patterns it knows, and the usual three when none are left', () => {
+    expect(parseWinPatterns(['blackout', 'sideways', null])).toEqual(['blackout']);
+    expect(parseWinPatterns(['custom', {}])).toEqual(['row', 'column', 'diagonal']);
   });
 
   it('does not call a card whole with one unreadable square', () => {
@@ -139,6 +161,12 @@ describe('the code that used to throw', () => {
     expect(buildGameSetup({ ...row, items: {} }, null).items).toEqual([]);
   });
 
+  it('a round starts when the room settings are odd', () => {
+    for (const winPatterns of notLists) {
+      expect(buildGameSetup(row, { winPatterns }, 'seed').winPatterns).toEqual(['row', 'column', 'diagonal']);
+    }
+  });
+
   it('the legend row draws a past card with odd squares', () => {
     expect(cardLegend([entry] as never, parseSquares([null, ...pool])).map((g) => g.name)).toEqual(['Rocket League']);
   });
@@ -166,15 +194,17 @@ describe('the code that used to throw', () => {
 
   it('a round-started message with odd squares still deals a full card', async () => {
     const message = {
-      gameId: 'g2', seed: 'seed', roundNumber: 1, callList: [], templateItems: [null, ...pool],
-      boardSize: 5, freeSpace: true, shuffleMode: 'full', winPatterns: ['row'], cardStyles: oddStyles,
+      gameId: 'g2', seed: 'seed', roundNumber: 1, callList: {}, templateItems: [null, ...pool],
+      boardSize: 5, freeSpace: true, shuffleMode: 'full', winPatterns: 'row', cardStyles: oddStyles,
     } as unknown as GameStartedPayload;
     const offline = { from: () => ({ upsert: async () => ({ error: null }), select: () => ({ eq: async () => ({ data: [], error: null }) }) }) };
     await enterRound(offline as never, message, 'me');
-    const { myCard, cardStyles, templateItems } = useGameStore.getState();
+    const { myCard, cardStyles, templateItems, callList, winPatterns } = useGameStore.getState();
     expect(parseWholeCard(myCard)).toHaveLength(25);
     expect(cardStyles).toEqual({ legend: [entry] });
     // Positions hold, so the call list still points at the right item.
     expect(templateItems[1]).toEqual(pool[0]);
+    expect(callList).toEqual(generateCallList(25, 'seed'));
+    expect(winPatterns).toEqual(['row', 'column', 'diagonal']);
   });
 });

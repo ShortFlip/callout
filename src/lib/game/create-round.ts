@@ -1,18 +1,22 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Tables } from '@/lib/supabase/types';
 import type { GameStartedPayload } from '@/types/game';
+import { parseCallList } from '@/lib/card-data';
 import { buildGameSetup, type GameSetup, type TemplateLike } from './game-setup';
 
 /** Postgres unique_violation: this room already has a round with that number. */
 const UNIQUE_VIOLATION = '23505';
 
-/** The game_started payload for a games row. The row's own call list and start time win. */
+/**
+ * The game_started payload for a games row. The row's own call list and start
+ * time win; an unreadable list falls back to the one dealt from the same seed.
+ */
 function roundPayload(game: Tables<'games'>, setup: GameSetup): Required<GameStartedPayload> {
   return {
     gameId: game.id,
     seed: setup.seed,
     roundNumber: game.round_number,
-    callList: game.call_list as number[],
+    callList: parseCallList(game.call_list) ?? setup.callList,
     templateItems: setup.items,
     boardSize: setup.boardSize,
     freeSpace: setup.freeSpace,

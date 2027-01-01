@@ -1,6 +1,6 @@
 import { generateCallList } from './call-list';
 import { withStylePreset } from '@/lib/card-styles';
-import { parseSquares, parseStyles } from '@/lib/card-data';
+import { parseSquares, parseStyles, parseWinPatterns } from '@/lib/card-data';
 import type { SquareItem, CardStyles } from '@/types/card';
 import type { WinPattern, GameMode } from '@/types/game';
 
@@ -52,7 +52,7 @@ export function buildGameSetup(
   );
 
   const settings =
-    (roomSettings as { winPatterns?: WinPattern[]; gameMode?: GameMode; stylePreset?: string } | null) ?? {};
+    (roomSettings as { winPatterns?: unknown; gameMode?: GameMode; stylePreset?: string } | null) ?? {};
 
   return {
     seed,
@@ -61,7 +61,7 @@ export function buildGameSetup(
     boardSize: template.board_size,
     freeSpace: template.free_space,
     shuffleMode: template.shuffle_mode as 'full' | 'column',
-    winPatterns: settings.winPatterns ?? ['row', 'column', 'diagonal'],
+    winPatterns: parseWinPatterns(settings.winPatterns),
     gameMode: settings.gameMode ?? 'honor',
     // The host's mid-game Style pick (rooms.settings.stylePreset) wins over the
     // card's own colours, so New Round and a rejoin keep it for the night.

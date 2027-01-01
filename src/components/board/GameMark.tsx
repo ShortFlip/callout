@@ -44,7 +44,8 @@ export function GameMark({ icon: Icon, color, logoUrl: rawLogoUrl, className, st
   // straight in, and this is the one place every logo is drawn.
   const logoUrl = ownStorageUrl(rawLogoUrl, 'game-logos');
   if (logoUrl && !logoUrl.endsWith(FULL_COLOUR_TAG)) {
-    const mask = `url("${logoUrl}") center / contain no-repeat`;
+    // JSON.stringify quotes and escapes it, so the address can't end the CSS string early.
+    const mask = `url(${JSON.stringify(logoUrl)}) center / contain no-repeat`;
     return (
       <span
         aria-hidden

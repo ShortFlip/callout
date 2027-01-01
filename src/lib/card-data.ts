@@ -1,13 +1,15 @@
 import type { Json } from '@/lib/supabase/types';
 import type { CardStyles, SquareItem } from '@/types/card';
+import type { WinPattern } from '@/types/game';
 import type { LegendEntry } from '@/types/library';
 
 /*
  * The one place a card's JSON becomes typed data: card_templates.items and
- * .styles, game_players.card_data and .marks, and the same shapes inside live
- * messages. Postgres checks none of it, and a wrong type throws in the middle
- * of a render, which takes the whole page down. So every read goes through
- * here, and everything past it can trust the types.
+ * .styles, game_players.card_data and .marks, a round's call list and a room's
+ * win patterns, and the same shapes inside live messages. Postgres checks none
+ * of it, and a wrong type throws in the middle of a render, which takes the
+ * whole page down. So every read goes through here, and everything past it can
+ * trust the types.
  *
  * Two rules keep a real card safe:
  *
@@ -101,6 +103,29 @@ export function parseStyles(value: unknown): CardStyles {
   if (!isObject(value)) return {};
   const styles = dropBad(value, STYLE_CHECKS) as CardStyles;
   return styles.legend ? { ...styles, legend: parseLegend(styles.legend) } : styles;
+}
+
+/**
+ * A round's call order, or null when any of it can't be read, so the caller can
+ * deal it again from the round's seed. One bad entry spoils the whole list:
+ * games.calls_made counts along it, so a gap would change which item was called.
+ */
+export function parseCallList(value: unknown): number[] | null {
+  if (!Array.isArray(value)) return null;
+  const readable = value.every((index: unknown) => Number.isInteger(index) && (index as number) >= 0);
+  return readable ? (value as number[]) : null;
+}
+
+/** Every pattern checkWin can match. 'custom' is in the type but was never built. */
+const PLAYABLE_PATTERNS: readonly unknown[] = ['row', 'column', 'diagonal', 'four_corners', 'blackout'];
+
+/** What wins in a room. With nothing playable left it is the usual three, so a night can always be won. */
+export function parseWinPatterns(value: unknown): WinPattern[] {
+  // In the room's own order: a bingo is named after the first pattern that matches.
+  const playable = Array.isArray(value)
+    ? value.filter((pattern: unknown): pattern is WinPattern => PLAYABLE_PATTERNS.includes(pattern))
+    : [];
+  return playable.length > 0 ? playable : ['row', 'column', 'diagonal'];
 }
 
 /** A card_templates row with its JSON columns checked. */

@@ -57,6 +57,14 @@ describe('startFirstRound', () => {
     expect(again).toEqual(first);
   });
 
+  it('deals the same call order again when the saved one is unreadable', async () => {
+    const games: GameRow[] = [];
+    const first = await startFirstRound(fakeSupabase(games), 'room', template, null);
+    games[0].call_list = {};
+    const again = await startFirstRound(fakeSupabase(games), 'room', template, null);
+    expect(again).toEqual(first);
+  });
+
   it('uses the round another tab made between the read and the insert', async () => {
     const games: GameRow[] = [];
     const first = await startFirstRound(fakeSupabase(games), 'room', template, null);
