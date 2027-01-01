@@ -6,12 +6,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { GAME_COLORS, GAME_COLOR_KEYS, GAME_ICONS, GAME_ICON_KEYS } from '@/lib/game-colors';
+import { GAME_COLOR_KEYS, GAME_ICONS, GAME_ICON_KEYS } from '@/lib/game-colors';
 import { sameName } from '@/lib/library/api';
 import { cn } from '@/lib/utils';
 import { useLibraryStore } from '@/stores/libraryStore';
-import { BTN, BTN_PRIMARY, GameGlyph } from './GameGlyph';
-import type { GameColorKey, GameIconKey, Tag } from '@/types/library';
+import { BTN, BTN_PRIMARY } from './GameGlyph';
+import type { GameIconKey, Tag } from '@/types/library';
 
 const titleCase = (key: string) => key.charAt(0).toUpperCase() + key.slice(1);
 
@@ -29,26 +29,26 @@ interface TagDialogProps {
   onCreated?: (tag: Tag) => void;
 }
 
-/** New Game: name, colour and icon, all three required. */
+/** New Game: a name and the symbol its squares carry. */
 export function NewGameDialog({ open, onOpenChange, onCreated }: TagDialogProps) {
   const createTag = useLibraryStore((s) => s.createTag);
   const [name, setName] = useState('');
-  const [color, setColor] = useState<GameColorKey | null>(null);
   const [icon, setIcon] = useState<GameIconKey | null>(null);
   const [busy, setBusy] = useState(false);
   const clash = useNameClash(name);
-  const ready = name.trim().length > 0 && !!color && !!icon && !clash;
+  const ready = name.trim().length > 0 && !!icon && !clash;
 
   function reset() {
     setName('');
-    setColor(null);
     setIcon(null);
   }
 
   async function submit() {
     if (!ready) return;
     setBusy(true);
-    const tag = await createTag({ name, kind: 'game', color, icon });
+    // Every symbol is drawn in one colour now, but a card's legend skips a game
+    // that has none stored, so each new game still gets a key.
+    const tag = await createTag({ name, kind: 'game', color: GAME_COLOR_KEYS[0], icon });
     setBusy(false);
     if (!tag) return;
     reset();
@@ -56,17 +56,12 @@ export function NewGameDialog({ open, onOpenChange, onCreated }: TagDialogProps)
     onCreated?.(tag);
   }
 
-  // A live preview of the game as it will read in the list.
-  const preview: Tag | null = color && icon
-    ? { id: 'preview', ownerId: '', name, kind: 'game', color, icon, logoUrl: null }
-    : null;
-
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) reset(); onOpenChange(next); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="font-display text-lg font-bold">New Game</DialogTitle>
-          <DialogDescription>A game gives its items a colour and an icon on the board.</DialogDescription>
+          <DialogDescription>Its symbol shows on every square that belongs to it.</DialogDescription>
         </DialogHeader>
 
         <form
@@ -88,31 +83,7 @@ export function NewGameDialog({ open, onOpenChange, onCreated }: TagDialogProps)
           </div>
 
           <div className="space-y-2">
-            <p className="text-sm font-medium" id="new-game-colour">Colour</p>
-            <div className="flex gap-2.5" role="radiogroup" aria-labelledby="new-game-colour">
-              {GAME_COLOR_KEYS.map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="radio"
-                  aria-checked={color === key}
-                  aria-label={titleCase(key)}
-                  title={titleCase(key)}
-                  onClick={() => setColor(key)}
-                  className={cn(
-                    'size-8 rounded-full outline-none transition-[box-shadow,transform] duration-150',
-                    'ring-offset-2 ring-offset-popover hover:scale-105 active:scale-95 disabled:pointer-events-none disabled:opacity-50',
-                    'focus-visible:ring-3 focus-visible:ring-ring/60',
-                    color === key && 'ring-2 ring-foreground',
-                  )}
-                  style={{ backgroundColor: GAME_COLORS[key] }}
-                />
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <p className="text-sm font-medium" id="new-game-icon">Icon</p>
+            <p className="text-sm font-medium" id="new-game-icon">Symbol</p>
             <div className="flex gap-2" role="radiogroup" aria-labelledby="new-game-icon">
               {GAME_ICON_KEYS.map((key) => {
                 const Icon = GAME_ICONS[key];
@@ -127,33 +98,16 @@ export function NewGameDialog({ open, onOpenChange, onCreated }: TagDialogProps)
                     title={label}
                     onClick={() => setIcon(key)}
                     className={cn(
-                      'grid size-10 place-items-center rounded-md border outline-none transition-colors duration-150',
-                      'focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50',
-                      icon === key
-                        ? 'border-primary bg-primary/15'
-                        : 'border-border hover:bg-muted/60 active:bg-muted',
+                      'grid size-10 place-items-center rounded-lg outline-none transition-colors duration-150',
+                      'focus-visible:ring-3 focus-visible:ring-ring/50',
+                      icon === key ? 'bg-primary text-ink' : 'text-muted-foreground hover:bg-muted hover:text-foreground active:opacity-80',
                     )}
                   >
-                    <Icon
-                      strokeWidth={1.75}
-                      className="size-4"
-                      style={{ color: color ? GAME_COLORS[color] : undefined }}
-                    />
+                    <Icon className="size-5" />
                   </button>
                 );
               })}
             </div>
-          </div>
-
-          <div className="flex h-6 items-center gap-2 text-sm text-muted-foreground">
-            {preview && name.trim() ? (
-              <>
-                <GameGlyph game={preview} />
-                <span className="text-foreground">{name.trim()}</span>
-              </>
-            ) : (
-              <span className="text-[13px]">Name it, pick a colour and an icon.</span>
-            )}
           </div>
 
           <DialogFooter>

@@ -133,10 +133,8 @@ requirements, not polish.
 
 **Status: rebuilt 2027-01-01.** Ten rounds of mocks with Ryann replaced the 2026-09
 look (neon glow, glass panels, six themes). Why, and what it replaced:
-`docs/decisions/0013-two-colors-solid-squares.md`. Sign-in, Home, the Lobby and the
-round are built this way, and so are Game Over, History and the Leaderboard; the
-Library still wears its old layout in the new colors and comes next. Anything not covered here gets
-asked about, not filled in with a framework default.
+`docs/decisions/0013-two-colors-solid-squares.md`. Every screen is built this way.
+Anything not covered here gets asked about, not filled in with a framework default.
 
 ### The idea
 
@@ -222,6 +220,13 @@ Corners are soft and few: cards 10, buttons 8. Spacing stays on the 4px scale.
   numbered square a round, filled in the winner's color.
 - **Leaderboard:** one row a player and one square a game, filled for a win. Every
   row shares one scale, and past 40 games the squares run together as a bar.
+- **Library:** the card being built, full size, on the left; clicking a square takes
+  it off. On the right, tonight's games with how many squares each gets, Randomize, and
+  every item. An item on the card is lit and ticked. Randomize is the main button until
+  the card is full, then Host This Card is. Changing items (rename, game, tags, delete)
+  is behind Select Items.
+- **Swapping a game mid-round:** what comes off on the left, what goes on on the right,
+  numbered in the order they pair up.
 - The icon of the page you are on is in your color.
 
 ### The bingo moment
@@ -248,10 +253,10 @@ starts. Everything respects reduced motion.
   Results button. It opens `/history?night=<room id>` with that night selected.
 - **History card snapshot (2026-09-24).** 480px wide so every word fits whole; it must
   not shrink back to a thumbnail.
-- **Game palette (2026-09-24), Library only.** Sky, cyan, rose, orange and pink, stored
-  as keys in the database, values in `globals.css`. Boards no longer use them.
-- **Card builder is a list he fills (2026-10-01).** New cards start empty and Fill Empty
-  is the only random step. See docs/decisions/0004.
+- **Games have no color of their own (2027-01-01).** The Library was the last place that
+  drew them. New Game asks for a name and a symbol.
+- **Card builder is a list he fills (2026-10-01).** New cards start empty and
+  Randomize is the only random step. See docs/decisions/0004.
 - **Game logos (2026-10-02).** An uploaded one-color logo is drawn as a silhouette;
   only a logo uploaded as full color keeps its own pixels.
 - **Host takeover (2027-01-01).** When the host has been gone a minute, "Ryann Dropped

@@ -12,7 +12,7 @@ import type { CardMix, LibraryItem, MixLane } from '@/types/library';
  * - A lane is one game in the mix, keyed by gameTagId; null is the No Game lane.
  *   A pool item's lane is its own gameTagId.
  * - Lane counts are whole squares, never percent: a board cannot hold half an
- *   item, so the slider snaps to squares and shows percent as a label only.
+ *   item.
  */
 
 /** A lane key: a game tag id, or null for the No Game lane. */
@@ -47,22 +47,6 @@ export interface CardSet {
  */
 export function slotsFor(boardSize: number, freeSpace: boolean): number {
   return boardSize * boardSize - (freeSpace ? 1 : 0);
-}
-
-/**
- * Two-lane slider: turn the first lane's percent into whole squares.
- * 20% of 24 → [5, 19]; 30% of 24 → [7, 17].
- *
- * Rounds to nearest, and an exact half goes to the first lane. For two lanes
- * that is the same answer largest remainder gives, so the slider label and
- * allocateMix never disagree. (p * slots) / 100 rather than p / 100 * slots so
- * whole-number percents stay exact in floating point.
- */
-export function splitFromPercent(percentFirst: number, slots: number): [number, number] {
-  const total = Math.max(0, Math.floor(slots));
-  const percent = Math.min(100, Math.max(0, Number.isFinite(percentFirst) ? percentFirst : 0));
-  const first = Math.min(total, Math.round((percent * total) / 100));
-  return [first, total - first];
 }
 
 /**

@@ -18,6 +18,8 @@ interface BingoBoardProps {
   winLine?: Set<number>;
   /** Absent draws the card to look at, not to play. */
   onMarkSquare?: (gridIndex: number) => void;
+  /** The card is being built: a click takes a square off, and an empty one is nothing to click. */
+  building?: boolean;
   /** Someone else's card, in their colour. */
   theirs?: boolean;
   symbolsOnly?: boolean;
@@ -56,6 +58,7 @@ export function BingoBoard({
   calledIndices,
   winLine,
   onMarkSquare,
+  building = false,
   theirs = false,
   symbolsOnly = false,
   className,
@@ -76,7 +79,8 @@ export function BingoBoard({
               isMarked={markedIndices ? isFree || markedIndices.has(gridIndex) : false}
               isCalled={calledIndices?.has(gridIndex)}
               isLine={winLine?.has(gridIndex)}
-              onMark={onMarkSquare && (() => onMarkSquare(gridIndex))}
+              onMark={onMarkSquare && !(building && !item.text) ? () => onMarkSquare(gridIndex) : undefined}
+              building={building}
               game={squareGame(styles?.legend, item.gameTagId, isFree)}
               symbolOnly={symbolsOnly}
             />
