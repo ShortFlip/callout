@@ -3,14 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { Plus, Loader2, LayoutGrid } from 'lucide-react';
-import Link from 'next/link';
+import { Loader2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { generateRoomCode } from '@/lib/game/room-code';
-import { insertUnsavedCard, LibraryError, loadCard, loadHostChoices } from '@/lib/library/api';
+import { insertUnsavedCard, LibraryError, loadCard } from '@/lib/library/api';
 import {
   cardSplit,
-  chooseDefaultCard,
   draftSplit,
   hostCardName,
   type CardSplit,
@@ -19,8 +17,7 @@ import {
 } from '@/lib/library/hosting';
 import { usePlayer } from '@/hooks/usePlayer';
 import { cn } from '@/lib/utils';
-import { Button, buttonVariants } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import {
   Dialog,
@@ -75,33 +72,20 @@ function summaryOfDraft(draft: HostDraft): CardSummary {
   return { name: hostCardName(draft.name), boardSize: draft.boardSize, split: draftSplit(draft) };
 }
 
-/** What the landing's picker lists: the last card when it is an unsaved copy, then my saved cards. */
-interface Choices {
-  saved: CardTemplate[];
-  lastUnsaved: CardTemplate | null;
-}
-
 interface CreateRoomDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /**
-   * Host this card (the library's Host This Card). The dialog then shows it as
-   * a summary instead of the card list. Omit it (the landing) to pick from the
-   * saved cards, with the last hosted card preselected.
-   */
-  card?: HostCard;
+  /** What to host: Home's chosen card, or the library's draft. */
+  card: HostCard;
 }
 
 export function CreateRoomDialog({ open, onOpenChange, card }: CreateRoomDialogProps) {
   const router = useRouter();
   const { player } = usePlayer();
 
-  const [choices, setChoices] = useState<Choices | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   // The saved card behind a { kind: 'saved' } prop, read for its summary.
   const [hostedRow, setHostedRow] = useState<CardTemplate | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [roomName, setRoomName] = useState('');
   const [gameMode, setGameMode] = useState<GameMode>('honor');
   const [isLoading, setIsLoading] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
@@ -110,13 +94,12 @@ export function CreateRoomDialog({ open, onOpenChange, card }: CreateRoomDialogP
   // fails, Create Room again reuses it rather than leaving a second copy.
   const insertedDraft = useRef<{ draft: HostDraft; id: string } | null>(null);
 
-  const savedId = card?.kind === 'saved' ? card.templateId : null;
+  const savedId = card.kind === 'saved' ? card.templateId : null;
 
-  // Read what the dialog shows each time it opens: saved cards can change
-  // between opens (Save Card, Remove), and so can the last hosted room.
+  // Read the saved card each time the dialog opens: it may have been edited since.
   useEffect(() => {
     if (!open || !player) return;
-    if (card?.kind === 'draft') return; // everything needed is in the prop
+    if (!savedId) return; // a draft carries everything needed in the prop
 
     let cancelled = false;
     const ownerId = player.id;
@@ -124,25 +107,17 @@ export function CreateRoomDialog({ open, onOpenChange, card }: CreateRoomDialogP
       setIsLoading(true);
       setLoadFailed(false);
       try {
-        if (savedId) {
-          const row = await loadCard(ownerId, savedId);
-          if (cancelled) return;
-          setHostedRow(row);
-          if (!row) {
-            setLoadFailed(true);
-            toast.error('That card could not be found.');
-          }
-        } else {
-          const { saved, lastRoomCard } = await loadHostChoices(ownerId);
-          if (cancelled) return;
-          const choice = chooseDefaultCard(saved, lastRoomCard);
-          setChoices({ saved, lastUnsaved: choice.lastUnsaved });
-          setSelectedId(choice.selectedId);
+        const row = await loadCard(ownerId, savedId);
+        if (cancelled) return;
+        setHostedRow(row);
+        if (!row) {
+          setLoadFailed(true);
+          toast.error('That card could not be found.');
         }
       } catch (error) {
         if (cancelled) return;
         setLoadFailed(true);
-        toast.error(error instanceof LibraryError ? error.message : 'Could not load your cards.');
+        toast.error(error instanceof LibraryError ? error.message : 'Could not load that card.');
       } finally {
         if (!cancelled) setIsLoading(false);
       }
@@ -151,28 +126,23 @@ export function CreateRoomDialog({ open, onOpenChange, card }: CreateRoomDialogP
     return () => {
       cancelled = true;
     };
-  }, [open, player, card?.kind, savedId]);
+  }, [open, player, savedId]);
 
   const fixedSummary = useMemo<CardSummary | null>(() => {
-    if (card?.kind === 'draft') return summaryOfDraft(card.draft);
-    if (card?.kind === 'saved' && hostedRow?.id === card.templateId) return summaryOfRow(hostedRow);
+    if (card.kind === 'draft') return summaryOfDraft(card.draft);
+    if (card.kind === 'saved' && hostedRow?.id === card.templateId) return summaryOfRow(hostedRow);
     return null;
   }, [card, hostedRow]);
 
-  const options = choices ? [...(choices.lastUnsaved ? [choices.lastUnsaved] : []), ...choices.saved] : [];
-  const isEmpty = !card && !isLoading && choices !== null && options.length === 0;
-  const canCreate = card ? fixedSummary !== null && !loadFailed : selectedId !== null;
+  const canCreate = fixedSummary !== null && !loadFailed;
 
   /** The template_id the room gets: the saved card's, or a fresh saved = false row for a draft. */
-  async function templateIdFor(ownerId: string): Promise<string | null> {
-    if (card?.kind === 'saved') return card.templateId;
-    if (card?.kind === 'draft') {
-      if (insertedDraft.current?.draft === card.draft) return insertedDraft.current.id;
-      const id = await insertUnsavedCard(ownerId, card.draft);
-      insertedDraft.current = { draft: card.draft, id };
-      return id;
-    }
-    return selectedId;
+  async function templateIdFor(ownerId: string): Promise<string> {
+    if (card.kind === 'saved') return card.templateId;
+    if (insertedDraft.current?.draft === card.draft) return insertedDraft.current.id;
+    const id = await insertUnsavedCard(ownerId, card.draft);
+    insertedDraft.current = { draft: card.draft, id };
+    return id;
   }
 
   async function handleCreate() {
@@ -181,7 +151,6 @@ export function CreateRoomDialog({ open, onOpenChange, card }: CreateRoomDialogP
     setIsCreating(true);
     try {
       const templateId = await templateIdFor(player.id);
-      if (!templateId) throw new Error('No card selected');
 
       const supabase = createClient();
 
@@ -199,7 +168,6 @@ export function CreateRoomDialog({ open, onOpenChange, card }: CreateRoomDialogP
         .insert({
           host_id: player.id,
           join_code: joinCode,
-          name: roomName.trim() || null,
           template_id: templateId,
           status: 'waiting',
           settings: {
@@ -221,44 +189,17 @@ export function CreateRoomDialog({ open, onOpenChange, card }: CreateRoomDialogP
     }
   }
 
-  const buildLink = (
-    <Link
-      href="/library"
-      onClick={() => onOpenChange(false)}
-      className="inline-flex items-center gap-1 rounded-sm text-[13px] font-medium text-primary outline-none transition-colors duration-150 hover:text-primary/80 hover:underline active:opacity-80 focus-visible:ring-3 focus-visible:ring-ring/50"
-    >
-      <Plus className="size-4" strokeWidth={1.75} />
-      Build a Card
-    </Link>
-  );
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="font-display text-xl">Create a Room</DialogTitle>
           <DialogDescription>
-            {card
-              ? 'You’ll get a room code to share with your crew.'
-              : 'Pick a saved card. You’ll get a room code to share.'}
+            You&apos;ll get a room code to share with your crew.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5 pt-2">
-
-          {/* Optional room name */}
-          <div className="space-y-1.5">
-            <Label htmlFor="room-name">
-              Room Name <span className="text-muted-foreground">(Optional)</span>
-            </Label>
-            <Input
-              id="room-name"
-              placeholder="Friday Night Bingo"
-              value={roomName}
-              onChange={(e) => setRoomName(e.target.value)}
-              maxLength={60}
-            />
-          </div>
 
           {/* Game mode picker */}
           <div className="space-y-1.5">
@@ -279,101 +220,31 @@ export function CreateRoomDialog({ open, onOpenChange, card }: CreateRoomDialogP
             </div>
           </div>
 
-          {/* The card: a summary when one was handed in, else the saved-card picker */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-3">
-              <Label id="card-picker-label">Card</Label>
-              {!card && !isEmpty && buildLink}
-            </div>
-
-            {card ? (
-              fixedSummary ? (
-                <div
-                  data-testid="card-summary"
-                  className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-2.5"
-                >
-                  <div className="flex items-baseline justify-between gap-3">
-                    <p className="truncate text-sm font-medium">{fixedSummary.name}</p>
-                    <span className="shrink-0 tabular-nums text-[13px] text-muted-foreground">
-                      {fixedSummary.boardSize}×{fixedSummary.boardSize}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-[13px] text-muted-foreground">
-                    <CardSplitWords split={fixedSummary.split} />
-                  </p>
+            <Label>Card</Label>
+            {fixedSummary ? (
+              <div
+                data-testid="card-summary"
+                className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-2.5"
+              >
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="truncate text-sm font-medium">{fixedSummary.name}</p>
+                  <span className="shrink-0 tabular-nums text-[13px] text-muted-foreground">
+                    {fixedSummary.boardSize}×{fixedSummary.boardSize}
+                  </span>
                 </div>
-              ) : (
-                <div className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground">
-                  {loadFailed ? (
-                    'Could not load this card.'
-                  ) : (
-                    <SkeletonRows count={1} label="Loading the card" className="w-full" rowClassName="h-[58px]" />
-                  )}
-                </div>
-              )
-            ) : isLoading || choices === null ? (
-              <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-                {loadFailed ? (
-                  'Could not load your cards.'
-                ) : (
-                  <SkeletonRows count={3} label="Loading your cards" className="w-full" rowClassName="h-[58px]" />
-                )}
-              </div>
-            ) : isEmpty ? (
-              <div className="space-y-3 rounded-lg border border-dashed border-border py-6 text-center">
-                <LayoutGrid className="mx-auto size-8 text-muted-foreground" strokeWidth={1.75} />
-                <p className="text-sm font-medium">No saved cards yet</p>
-                <Link
-                  href="/library"
-                  onClick={() => onOpenChange(false)}
-                  className={buttonVariants({ variant: 'outline' })}
-                >
-                  <Plus strokeWidth={1.75} />
-                  Build a Card
-                </Link>
+                <p className="mt-0.5 text-[13px] text-muted-foreground">
+                  <CardSplitWords split={fixedSummary.split} />
+                </p>
               </div>
             ) : (
-              <ul
-                role="radiogroup"
-                aria-labelledby="card-picker-label"
-                className="max-h-56 space-y-1.5 overflow-y-auto"
-              >
-                {options.map((option) => {
-                  const isLast = option.id === choices.lastUnsaved?.id;
-                  const summary = summaryOfRow(option);
-                  const selected = selectedId === option.id;
-                  return (
-                    <li key={option.id}>
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        data-card-option={option.id}
-                        data-last-unsaved={isLast || undefined}
-                        onClick={() => setSelectedId(option.id)}
-                        className={tileClass(selected)}
-                      >
-                        <span className="flex items-baseline justify-between gap-3">
-                          <span className="truncate text-sm font-medium">
-                            {isLast ? 'Last Card (Unsaved)' : summary.name}
-                          </span>
-                          <span className="shrink-0 tabular-nums text-[13px] text-muted-foreground">
-                            {summary.boardSize}×{summary.boardSize}
-                          </span>
-                        </span>
-                        {isLast && (
-                          <span className="mt-0.5 block truncate text-[13px] text-foreground/85">
-                            {summary.name}
-                          </span>
-                        )}
-                        <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">
-                          <CardSplitWords split={summary.split} />
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+              <div className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground">
+                {loadFailed ? (
+                  'Could not load this card.'
+                ) : (
+                  <SkeletonRows count={1} label="Loading the card" className="w-full" rowClassName="h-[58px]" />
+                )}
+              </div>
             )}
           </div>
 

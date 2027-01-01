@@ -82,7 +82,7 @@ export function CallerPanel({ gameId, confirmHost, onCallNext }: CallerPanelProp
           // Keying on calledCount remounts the card, which restarts the
           // flip animation — no state or effect needed.
           key={calledCount}
-          className="call-flip call-glass rounded-xl p-5 min-h-[96px] flex items-center justify-center text-center"
+          className="call-flip rounded-xl bg-card p-5 min-h-[96px] flex items-center justify-center text-center"
         >
           {currentItem ? (
             <p className="font-display text-xl font-bold leading-snug">

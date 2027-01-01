@@ -2,26 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Check, Link as LinkIcon } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { copyLink } from '@/lib/utils/copy-link';
-import { Button } from '@/components/ui/button';
-import { SECTION_LABEL } from '@/lib/label';
-
-interface RoomCodeDisplayProps {
-  code: string;
-}
 
 /**
- * The lobby's invite: the room code, big enough to read aloud over a call,
- * and Copy Invite Link as the one loud button under it.
- *
- * The link is the call to action rather than the code because a pasted link
- * is how friends actually join — it lands them on the room with no typing
- * (DESIGN.md, Opening state and the Empty-lobby row). The code stays at
- * display size for the friend who would rather hear it; it is select-all, so
- * it can still be copied by hand.
+ * The lobby's invite: the room code, big enough to read aloud over a call, and
+ * Copy Invite Link under it, because a pasted link is how friends really join.
+ * No monospace needed here: room codes never contain 0, O, 1, I or L.
  */
-export function RoomCodeDisplay({ code }: RoomCodeDisplayProps) {
+export function RoomCodeDisplay({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -34,48 +22,25 @@ export function RoomCodeDisplay({ code }: RoomCodeDisplayProps) {
   async function handleCopyLink() {
     // Guarded: clipboard access can be denied, and the fallback toast shows
     // the link itself so it can still be selected by hand.
-    const ok = await copyLink();
-    if (!ok) return;
+    if (!(await copyLink())) return;
     setCopied(true);
     if (resetTimer.current) clearTimeout(resetTimer.current);
     resetTimer.current = setTimeout(() => setCopied(false), 2000);
   }
 
+  const Icon = copied ? Check : LinkIcon;
   return (
-    <div className="flex flex-col items-center gap-4">
-      <div className="flex flex-col items-center gap-2">
-        <p className={SECTION_LABEL}>
-          Room Code
-        </p>
-        <span
-          // Same violet halo as the game header's code (.code-glow), so the
-          // code reads as the same object in both places.
-          className="code-glow font-mono text-5xl font-bold tracking-[0.2em] text-foreground select-all"
-        >
-          {code}
-        </span>
-      </div>
-
-      <Button
+    <div className="grid justify-items-start gap-6">
+      <span className="text-[1.75rem] leading-none">Room Code</span>
+      <b className="text-[6.5rem] leading-none font-semibold tracking-[0.02em] text-foreground select-all">{code}</b>
+      <button
+        type="button"
         onClick={handleCopyLink}
-        className={cn(
-          // 6px radius per the button family in DESIGN.md; the violet glow
-          // is what marks this as the lobby's main action.
-          'h-11 px-6 gap-2 rounded-md text-[15px] font-semibold',
-          'shadow-[0_0_24px_-4px_color-mix(in_oklab,var(--primary)_70%,transparent)]',
-          'hover:bg-primary/90 hover:shadow-[0_0_30px_-2px_color-mix(in_oklab,var(--primary)_80%,transparent)]',
-          'duration-150',
-        )}
+        className="flex h-10 cursor-pointer items-center gap-2.5 rounded-md text-xl text-foreground transition-colors duration-150 outline-none hover:text-primary active:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"
       >
-        {copied
-          ? <Check className="size-[18px]" />
-          : <LinkIcon className="size-[18px]" />}
+        <Icon className="size-6 text-primary" />
         {copied ? 'Link Copied' : 'Copy Invite Link'}
-      </Button>
-
-      <p className="text-[13px] text-muted-foreground">
-        Paste the link in Discord, or read the code out.
-      </p>
+      </button>
     </div>
   );
 }

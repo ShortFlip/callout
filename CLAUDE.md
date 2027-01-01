@@ -22,17 +22,16 @@ Versions live only in `package.json` (decision 0001). TypeScript is there twice 
 
 **Before writing or changing any interface code — read `DESIGN.md`.**
 If a request conflicts with DESIGN.md, say so before building.
-Part 2 is intentionally incomplete. Do not fill the gap with framework
-defaults; follow its guardrails and ask.
+Where it is silent, do not fill the gap with framework defaults; ask.
 
 ## Design Direction
 
-"Arcade Lounge": a neon-lit bowling alley meets game night, playful but polished. Not corporate SaaS, not kiddy. `DESIGN.md` is the binding design system. Colors live in `src/app/globals.css` (oklch theme blocks, six app themes in `src/lib/theme.ts`); do not copy hex values here.
+The bingo card is the picture: solid squares, two people colors (mine and theirs), icons instead of words. `DESIGN.md` is the binding design system. Colors live at the top of `src/app/globals.css` (four themes of seven values each, listed in `src/lib/theme.ts`); do not copy hex values here.
 
-- **Type:** Outfit for display, Plus Jakarta Sans for body and UI (numbers use `tabular-nums`, never mono), JetBrains Mono only for room and claim codes (O/0, I/1).
-- **Components:** shadcn/ui as the base; radius caps at 10 (panels 10, cards 8, controls 6); 4px spacing scale; every interactive element has hover, active, focus and disabled states.
-- **Motion:** 150ms micro-interactions, 300ms panels and modals. A marked square dabs once and then glows steadily; the bingo banner is the one loud moment. Confetti and sound are non-negotiable.
-- **Mode:** dark is the default, light is supported.
+- **Type:** Jost for everything (numbers use `tabular-nums`), JetBrains Mono only for claim codes (O/0, I/1).
+- **Components:** shadcn/ui as the base; cards 10px corners, buttons 8; 4px spacing scale; every interactive element has hover, active, focus and disabled states.
+- **Motion:** 150ms micro-interactions, 300ms panels and modals. The bingo banner is the one loud moment. Confetti and sound are non-negotiable.
+- **Mode:** Slate (dark) is the default; two of the four themes are light and must look right.
 
 ---
 
@@ -141,6 +140,7 @@ Read the file before changing the code it names. Each keeps the original text ve
 - Card JSON (`items`, `styles`, `card_data`, `marks`, a round's `call_list`, a room's `winPatterns`, and live messages carrying them) is read only through `src/lib/card-data.ts`, never cast; a bad square is blanked in place, never removed; card colors are hex — docs/decisions/0010-card-json-has-one-reader.md
 - Who is hosting is `acting_host_id ?? host_id` through `useRoomHost`, never `room.host_id` alone; every host action awaits `confirmHost()`; a late round start or call count never moves the room backwards — docs/decisions/0011-host-takeover.md
 - Wins are saved only through `claim_win()` and taken back only through `retract_win()`; a tab never works out its own place, and nothing else writes `won`, `finish_position` or `win_pattern` — docs/decisions/0012-database-gives-win-places.md
+- Color means whose it is (`--primary` mine, `--theirs` everyone else), no third accent; boards are drawn only by `.board`/`.square`; my board stays one element through a win; hosting asks for no room name — docs/decisions/0013-two-colors-solid-squares.md
 
 ### Plans
 

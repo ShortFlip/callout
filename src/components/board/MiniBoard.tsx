@@ -4,83 +4,40 @@ import { cn } from '@/lib/utils';
 import type { SquareItem } from '@/types/card';
 
 interface MiniBoardProps {
-  /** The player's shuffled card. Only its length and free-space flags matter here. */
+  /** The player's card. Only its FREE flag matters here. */
   card: SquareItem[];
   marks: number[];
   boardSize: number;
+  /** False while the board has not been read yet: nothing is lit, not even FREE. */
   freeSpace: boolean;
-  /** Content box in px (padding and border sit outside it). 108 = 20px tiles at 5x5. */
-  size?: number;
-  /** Grid indices of the line to outline — the player's best line. */
-  line?: number[];
-  /** A confirmed winner: the line is drawn in gold rather than emerald. */
-  winner?: boolean;
+  /** The line that won, drawn full while the other marks step back. */
+  winLine?: number[];
   className?: string;
 }
 
 /**
- * A whole bingo board at a glance, with no text on it.
- *
- * The rail's job is "who is close", answered in the second someone looks over.
- * Text at this size is unreadable, so shape and color do all the work: amber
- * tiles are marks, the violet tile is the free space, and an emerald outline
- * traces the line they are closest to completing.
+ * Someone else's whole board at a glance, with no words on it: the rail's job
+ * is "who is close", answered in the second someone looks over.
  */
-export function MiniBoard({
-  card,
-  marks,
-  boardSize,
-  freeSpace,
-  size = 108,
-  line,
-  winner,
-  className,
-}: MiniBoardProps) {
-  const total = boardSize * boardSize;
-  const gap = 2;
-  // Tiles share the content box with (n - 1) gaps between them.
-  const tile = (size - gap * (boardSize - 1)) / boardSize;
-
+export function MiniBoard({ card, marks, boardSize, freeSpace, winLine, className }: MiniBoardProps) {
   const marked = new Set(marks);
-  const lineCells = line ? new Set(line) : null;
-
+  const line = winLine && new Set(winLine);
   return (
     <div
-      className={cn('shrink-0 rounded-md p-[6px]', className)}
-      style={{
-        backgroundColor: 'rgba(0,0,0,0.28)',
-        border: '1px solid rgba(255,255,255,0.07)',
-      }}
-      data-winner={winner ? 'true' : undefined}
+      className={cn('board is-theirs shrink-0', line && 'is-won', className)}
+      style={{ gridTemplateColumns: `repeat(${boardSize}, minmax(0, 1fr))` }}
       aria-hidden
     >
-      <div
-        className="grid"
-        style={{
-          gap: `${gap}px`,
-          gridTemplateColumns: `repeat(${boardSize}, ${tile}px)`,
-          gridAutoRows: `${tile}px`,
-        }}
-      >
-        {Array.from({ length: total }, (_, gridIndex) => {
-          // FREE is read off the card's flag, never the position: 3×3/4×4 place
-          // it at a random square. `freeSpace` only gates it (false = unsynced).
-          const isFree = freeSpace && card[gridIndex]?.isFreeSpace === true;
-
-          return (
-            <div
-              key={gridIndex}
-              className={cn(
-                'rounded-[2px]',
-                isFree ? 'mt-free' : marked.has(gridIndex) ? 'mt-on' : 'mt',
-                // The winning line is gold; a line someone is merely close to
-                // stays emerald. Same shape, different verdict.
-                lineCells?.has(gridIndex) && (winner ? 'mt-line-win' : 'mt-line'),
-              )}
-            />
-          );
-        })}
-      </div>
+      {Array.from({ length: boardSize * boardSize }, (_, i) => (
+        <div
+          key={i}
+          className={cn(
+            'square',
+            (marked.has(i) || (freeSpace && card[i]?.isFreeSpace === true)) && 'is-lit',
+            line?.has(i) && 'is-line',
+          )}
+        />
+      ))}
     </div>
   );
 }

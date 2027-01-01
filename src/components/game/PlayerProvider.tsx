@@ -260,7 +260,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
       {player && (
         <button
           onClick={() => setProfileOpen(true)}
-          className="fixed top-3 right-4 z-40 rounded-full ring-2 ring-border hover:ring-primary transition-shadow duration-150"
+          className="profile-button fixed top-3 right-4 z-40 cursor-pointer rounded-full ring-2 ring-transparent transition-shadow duration-150 outline-none hover:ring-muted-foreground focus-visible:ring-foreground"
           aria-label="Edit profile"
         >
           <PlayerAvatar

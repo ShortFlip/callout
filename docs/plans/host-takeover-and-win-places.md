@@ -1,6 +1,6 @@
 # Plan: host takeover (#98), then honest win places (#95)
 
-**Status:** approved 2027-01-01. PR 1 is live (#116). PR 2 is built and waits for its migration. Two PRs, one at a time.
+**Status:** approved 2027-01-01. Done: PR 1 (#116) and PR 2 (#117) are both live.
 A look pass follows as its own piece of work. Discord ideas stay parked; #97 stays open.
 
 ## Decided with Ryann (2027-01-01)

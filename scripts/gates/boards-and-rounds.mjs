@@ -69,6 +69,9 @@ const browser = await chromium.launch();
 /** One window signed in as a seat, whose network a gate can cut, hang or intercept. */
 async function openWindow(seat, room, address = `/room/${room.join_code}`) { // null: opened, not sent anywhere yet
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  // The first games open about twenty windows at once. On CI's two cores that
+  // takes 24 to 33 seconds, and Playwright gives up on a page after 30.
+  context.setDefaultNavigationTimeout(60_000);
   const w = { online: true, socketUp: true, hang: false, intercept: null, errors: [] };
   const sockets = new Set();
   // Once per window: a page that forgets its player must stay without one.
@@ -379,6 +382,9 @@ const GAMES = {
       const shown = (w) => w.page.evaluate(() => window.__callout.getState().calledCount);
       const call = async (w, n) => { await w.button('Call Next').click({ timeout: 10_000 }); await until(async () => (await made()) === n); };
       await call(host, 1);
+      // Call Next stays disabled until its announcement is delivered. A drop
+      // before that leaves it waiting for the socket, and call 2 cannot happen.
+      await until(() => host.button('Call Next').isEnabled());
       host.dropSocket();
       await sleep(800);
       await call(host, 2); // saved, but its announcement waits

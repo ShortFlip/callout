@@ -149,9 +149,12 @@ function countRemaining(cells: number[], marks: Set<number>): number {
   return cells.reduce((n, cell) => (marks.has(cell) ? n : n + 1), 0);
 }
 
-const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five'];
+/** What a board with nothing worth saying about it says. */
+export const NO_LINE = 'No Line Yet';
 
-/** "three" for 3, "12" for 12 — spelled out only where a player would say it. */
+const NUMBER_WORDS = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five'];
+
+/** "Three" for 3, "12" for 12 — spelled out only where a player would say it. */
 function distanceWord(n: number): string {
   return NUMBER_WORDS[n] ?? String(n);
 }
@@ -167,29 +170,21 @@ function lineName(kind: BestLine['kind'], index: number): string {
  * The one-line status under a player's name.
  *
  * A line that is `boardSize - 1` away has nothing on it but the free space (or
- * a single stray mark), which is not news — that reads as `No line yet` rather
+ * a single stray mark), which is not news — that reads as `No Line Yet` rather
  * than "four away", so the label only starts talking once someone is actually
  * closing in.
  */
-export function bestLineLabel(
-  line: BestLine | null,
-  won?: { pattern: string },
-): string {
-  if (won) {
-    // A confirmed win: prefer the completed line we found, fall back to the
-    // pattern the server broadcast when the marks have not arrived yet.
-    const useLine = line && line.remaining === 0;
-    const name = useLine
-      ? lineName(line.kind, line.index).toLowerCase()
-      : String(won.pattern).replace(/_/g, ' ');
-    return `Bingo — ${name}`;
-  }
+export function bestLineLabel(line: BestLine | null): string {
+  if (!line || line.remaining >= line.cells.length - 1) return NO_LINE;
+  const name = lineName(line.kind, line.index);
+  return line.remaining === 0 ? name : `${name}, ${distanceWord(line.remaining)} Away`;
+}
 
-  if (!line) return 'No line yet';
-
-  const boardSize = line.cells.length;
-  if (line.remaining >= boardSize - 1) return 'No line yet';
-  if (line.remaining === 0) return `Bingo — ${lineName(line.kind, line.index).toLowerCase()}`;
-
-  return `${lineName(line.kind, line.index)} — ${distanceWord(line.remaining)} away`;
+/** The squares to light as the win: the finished line, the corners, or (blackout) every mark. */
+export function winCells(marks: Set<number>, boardSize: number, freeIndex: number | null, pattern: string): Set<number> {
+  const last = boardSize * boardSize - 1;
+  if (pattern === 'four_corners') return new Set([0, boardSize - 1, last - boardSize + 1, last]);
+  const line = pattern === 'blackout' ? null : bestLine(marks, boardSize, freeIndex);
+  if (line?.remaining === 0) return new Set(line.cells);
+  return freeIndex === null ? marks : new Set([...marks, freeIndex]);
 }
