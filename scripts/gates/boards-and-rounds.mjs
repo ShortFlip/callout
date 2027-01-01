@@ -379,6 +379,9 @@ const GAMES = {
       const shown = (w) => w.page.evaluate(() => window.__callout.getState().calledCount);
       const call = async (w, n) => { await w.button('Call Next').click({ timeout: 10_000 }); await until(async () => (await made()) === n); };
       await call(host, 1);
+      // Call Next stays disabled until its announcement is delivered. A drop
+      // before that leaves it waiting for the socket, and call 2 cannot happen.
+      await until(() => host.button('Call Next').isEnabled());
       host.dropSocket();
       await sleep(800);
       await call(host, 2); // saved, but its announcement waits
