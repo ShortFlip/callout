@@ -339,6 +339,7 @@ export type Database = {
       }
       rooms: {
         Row: {
+          acting_host_id: string | null
           created_at: string
           host_id: string
           id: string
@@ -349,6 +350,7 @@ export type Database = {
           template_id: string | null
         }
         Insert: {
+          acting_host_id?: string | null
           created_at?: string
           host_id: string
           id?: string
@@ -359,6 +361,7 @@ export type Database = {
           template_id?: string | null
         }
         Update: {
+          acting_host_id?: string | null
           created_at?: string
           host_id?: string
           id?: string
@@ -369,6 +372,13 @@ export type Database = {
           template_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "rooms_acting_host_id_fkey"
+            columns: ["acting_host_id"]
+            isOneToOne: false
+            referencedRelation: "players"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "rooms_host_id_fkey"
             columns: ["host_id"]
@@ -454,6 +464,7 @@ export type Database = {
       is_friend: { Args: never; Returns: boolean }
       request_access: { Args: never; Returns: boolean }
       room_exists: { Args: { p_code: string }; Returns: boolean }
+      take_host: { Args: { p_expected_host: string; p_room_id: string }; Returns: string | null }
       get_my_player: {
         Args: { p_browser_id: string }
         Returns: {

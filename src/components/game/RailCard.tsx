@@ -15,6 +15,8 @@ interface RailCardProps {
   freeSpace: boolean;
   /** False until this player's game_players row has been read. */
   synced: boolean;
+  /** Running the room now; gets the Host pill beside the score. */
+  isHost?: boolean;
   /** A confirmed winner this round — gets the gold treatment. */
   winner?: boolean;
   /** 1 or 2, drawn as the `1ST` / `2ND` pill beside the score. */
@@ -46,6 +48,7 @@ export function RailCard({
   boardSize,
   freeSpace,
   synced,
+  isHost,
   winner,
   finishPosition,
   winPattern,
@@ -115,6 +118,7 @@ export function RailCard({
                   {POSITION_LABELS[finishPosition ?? 1] ?? '1st'}
                 </span>
               )}
+              {isHost && <span className={cn(PILL, 'shrink-0 bg-primary/15 text-primary')}>Host</span>}
             </div>
             <div className="h-1 rounded-full bg-white/8 overflow-hidden">
               <div

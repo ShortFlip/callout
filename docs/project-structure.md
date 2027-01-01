@@ -33,7 +33,7 @@ callout/
 │   │   ├── keepalive.ts          # Supabase ping for the Worker Cron Trigger (pure, no Next)
 │   │   └── dev-state.ts          # `?state=` harness, DEV-only, stripped from prod
 │   ├── stores/                   # Zustand: gameStore, playerStore, libraryStore
-│   ├── hooks/                    # useRealtimeRoom (the only channel owner), useGameState, usePlayer
+│   ├── hooks/                    # useRealtimeRoom (the only channel owner), useRoomHost (who is hosting), useGameState, usePlayer
 │   └── types/
 ├── supabase/migrations/          # Timestamped SQL, applied by hand (README "Database")
 ├── scripts/

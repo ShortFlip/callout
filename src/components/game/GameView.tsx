@@ -7,6 +7,7 @@ import { BingoBoard } from '@/components/board/BingoBoard';
 import { BoardLegend } from '@/components/board/BoardLegend';
 import { WinBanner } from './WinBanner';
 import { HostControls, type HostAction } from './HostControls';
+import { TakeHost, type HostOffer } from './TakeHost';
 import { CallerPanel } from './CallerPanel';
 import { CalledItems } from './CalledItems';
 import { RailCard } from './RailCard';
@@ -47,6 +48,10 @@ interface GameViewProps {
   currentPlayerId: string;
   presentPlayers: PresencePlayer[];
   connection: 'connecting' | 'live' | 'reconnecting';
+  /** Who runs the room now: the original host, or a friend standing in. */
+  hostId: string;
+  hostOffer: HostOffer | null;
+  confirmHost: () => Promise<boolean>;
   onMarkSquare: (marks: number[]) => void;
   onBingoClaim: () => Promise<void>;
   onNewRound: () => Promise<void>;
@@ -68,6 +73,9 @@ export function GameView({
   currentPlayerId,
   presentPlayers,
   connection,
+  hostId,
+  hostOffer,
+  confirmHost,
   onMarkSquare,
   onBingoClaim,
   onNewRound,
@@ -88,7 +96,7 @@ export function GameView({
   const { canMark, currentWin, calledGridIndices } = useGameState();
   const dev = useDevState();
 
-  const isHost = currentPlayerId === room.host_id;
+  const isHost = currentPlayerId === hostId;
   const isTraditional = gameMode === 'traditional';
   const winners = dev?.winners ?? storeWinners;
   const hasWinners = winners.length > 0;
@@ -332,7 +340,11 @@ export function GameView({
             </div>
           )}
 
-          <span className="text-[14px] font-medium text-muted-foreground">
+          {/* Here even while the win banner is up: a round that just ended is
+              exactly when a missing host leaves everyone stuck. */}
+          {hostOffer && <TakeHost offer={hostOffer} layout="header" />}
+
+          <span className="shrink-0 text-[14px] font-medium text-muted-foreground">
             Round {roundNumber}
           </span>
 
@@ -443,6 +455,7 @@ export function GameView({
                   Your Board
                 </span>
               )}
+              {isHost && <span className={cn(PILL, 'shrink-0 bg-primary/15 text-primary')}>Host</span>}
             </div>
 
             <div className="flex items-center gap-[14px] shrink-0">
@@ -516,7 +529,7 @@ export function GameView({
           {/* Caller tools ride above the players in traditional mode. */}
           {isTraditional && isHost && gameId && (
             <div className="glass rounded-xl p-3">
-              <CallerPanel gameId={gameId} onCallNext={onCallNext} />
+              <CallerPanel gameId={gameId} confirmHost={confirmHost} onCallNext={onCallNext} />
             </div>
           )}
 
@@ -556,6 +569,7 @@ export function GameView({
                 boardSize={size}
                 freeSpace={free}
                 synced={other.synced}
+                isHost={other.playerId === hostId}
                 winner={winnerById.has(other.playerId)}
                 finishPosition={winnerById.get(other.playerId)?.position ?? null}
                 winPattern={winnerById.get(other.playerId)?.winner.pattern}

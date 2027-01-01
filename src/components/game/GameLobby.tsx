@@ -6,6 +6,7 @@ import { Loader2, Play } from 'lucide-react';
 import { RoomCodeDisplay } from '@/components/layout/RoomCodeDisplay';
 import { CardPreview } from '@/components/board/CardPreview';
 import { CardSplitWords } from '@/components/library/CardSplitWords';
+import { TakeHost, type HostOffer } from '@/components/game/TakeHost';
 import { PlayerAvatar } from '@/components/ui/PlayerAvatar';
 import { createClient } from '@/lib/supabase/client';
 import { startFirstRound } from '@/lib/game/create-round';
@@ -40,6 +41,10 @@ interface GameLobbyProps {
   currentPlayerId: string;
   presentPlayers: PresencePlayer[];
   connection: ConnectionState;
+  /** Who runs the room now: the original host, or a friend standing in. */
+  hostId: string;
+  hostOffer: HostOffer | null;
+  confirmHost: () => Promise<boolean>;
   onStartGame: (payload: Required<GameStartedPayload>) => Promise<void>;
 }
 
@@ -48,10 +53,13 @@ export function GameLobby({
   currentPlayerId,
   presentPlayers,
   connection,
+  hostId,
+  hostOffer,
+  confirmHost,
   onStartGame,
 }: GameLobbyProps) {
   const [isStarting, setIsStarting] = useState(false);
-  const isHost = currentPlayerId === room.host_id;
+  const isHost = currentPlayerId === hostId;
   const [template, setTemplate] = useState<CardTemplate | null>(null);
   // The preview's read failed: say so instead of pulsing forever.
   const [templateFailed, setTemplateFailed] = useState(false);
@@ -112,6 +120,10 @@ export function GameLobby({
     }
     setIsStarting(true);
     try {
+      if (!(await confirmHost())) {
+        setIsStarting(false);
+        return;
+      }
       const supabase = createClient();
 
       // Fetch the card template to get items, board config
@@ -141,7 +153,7 @@ export function GameLobby({
     }
   }
 
-  const seats = buildSeats(presentPlayers, crew, room.host_id);
+  const seats = buildSeats(presentPlayers, crew, hostId);
   const missing = seats.filter((s) => !s.present);
   const settings = room.settings as Partial<RoomSettings> | null;
   const patterns = parseWinPatterns(settings?.winPatterns);
@@ -171,6 +183,8 @@ export function GameLobby({
               {isStarting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
               {isStarting ? 'Starting…' : 'Start Game'}
             </Button>
+          ) : hostOffer ? (
+            <TakeHost offer={hostOffer} layout="stack" />
           ) : (
             // A breathing dot rather than a spinner: nothing is loading, the
             // room is just live and waiting on a person (design rule 61).
@@ -197,7 +211,7 @@ export function GameLobby({
               stage, not columns stretched to fill it. */}
           <ul className="flex min-h-0 flex-1 flex-wrap content-center justify-center gap-3 overflow-y-auto">
             {seats.map((seat) => (
-              <Seat key={seat.playerId} seat={seat} isHost={seat.playerId === room.host_id} />
+              <Seat key={seat.playerId} seat={seat} isHost={seat.playerId === hostId} droppedOut={seat.playerId === hostId && hostOffer?.kind === 'over'} />
             ))}
           </ul>
         </section>
@@ -285,7 +299,7 @@ function nameList(seats: SeatInfo[]): string {
   return names.length <= 2 ? names.join(' and ') : `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
 }
 
-function Seat({ seat, isHost }: { seat: SeatInfo; isHost: boolean }) {
+function Seat({ seat, isHost, droppedOut }: { seat: SeatInfo; isHost: boolean; droppedOut: boolean }) {
   return (
     <li
       className={cn(
@@ -306,7 +320,7 @@ function Seat({ seat, isHost }: { seat: SeatInfo; isHost: boolean }) {
       {isHost && seat.present ? (
         <span className={cn(PILL, 'bg-primary/15 text-primary')}>Host</span>
       ) : (
-        <span className="text-[13px] text-muted-foreground">{seat.present ? 'Here' : 'Not here yet'}</span>
+        <span className="text-[13px] text-muted-foreground">{seat.present ? 'Here' : droppedOut ? 'Dropped out' : 'Not here yet'}</span>
       )}
     </li>
   );

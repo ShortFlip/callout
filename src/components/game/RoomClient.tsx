@@ -7,10 +7,12 @@ import { GameLobby } from './GameLobby';
 import { GameView } from './GameView';
 import { GameOver } from './GameOver';
 import type { HostAction } from './HostControls';
+import type { HostOffer } from './TakeHost';
 import { GameSkeleton } from './GameSkeleton';
 import { BoardSkeleton } from '@/components/board/BoardSkeleton';
 import { useRealtimeRoom } from '@/hooks/useRealtimeRoom';
 import { usePlayer } from '@/hooks/usePlayer';
+import { useHostGone, useRoomHost } from '@/hooks/useRoomHost';
 import { useGameStore, type GameWinner } from '@/stores/gameStore';
 import { createClient } from '@/lib/supabase/client';
 import { generateCard } from '@/lib/game/shuffle';
@@ -52,6 +54,7 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
       .catch((err) => console.error('Session check before refresh failed:', err))
       .finally(() => router.refresh());
   }, [router]);
+  const { host, isTaking, refreshHost, confirmHost, takeHost } = useRoomHost(initialRoom, player?.id);
   // The DB bootstrap below, reachable from the hook. A ref (set in an effect)
   // rather than the function itself so the hook's channel never resubscribes
   // just because this component re-rendered.
@@ -70,7 +73,10 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     (stylePreset) => applyStyle(stylePreset),
     // Gates the catch-up read of everyone's marks to a round on screen.
     initialRoom.status,
+    // Somebody may have taken the room over, or back.
+    () => void refreshHost(),
   );
+  const hostGone = useHostGone(host.id, player?.id, presentPlayers, connection);
   const { gameId } = useGameStore();
   // The host's Style pick for the night. Read from the room once, then kept
   // current by style_changed, because initialRoom.settings is the server
@@ -448,7 +454,7 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
   // Traditional mode: CallerPanel has already persisted calls_made to the DB —
   // this just fans the new count out to every player in the room.
   async function handleCallNext(callsMade: number) {
-    await broadcast('item_called', { callsMade });
+    await broadcast('item_called', { gameId: useGameStore.getState().gameId, callsMade });
   }
 
   async function handleMarkSquare(marks: number[]) {
@@ -772,6 +778,7 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     const clickedAt = Date.now();
     setHostAction('new-round');
     try {
+      if (!(await confirmHost())) return;
       const supabase = createClient();
 
       const { data: template } = await supabase
@@ -864,14 +871,15 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
 
     // The pool: the round's own items (originalIndex = pool position, the
     // same tag generateCard gives, so traditional-mode call checks still
-    // line up), then the host's library for that game. A saved card holds
+    // line up), then the original host's library for that game, even while a
+    // friend stands in: the game tags on the card are the host's. A saved card holds
     // exactly N² items, so its pool alone has no spare Modern Warfare squares;
     // the library is where the rest live. Library-only items carry no
     // originalIndex, so in traditional mode they can never be called — fine
     // for the honor-system mode this feature exists for.
     const pool: SquareItem[] = templateItems.map((item, index) => ({ ...item, originalIndex: index }));
     try {
-      const library = await loadLibrary(player.id);
+      const library = await loadLibrary(initialRoom.host_id);
       pool.push(...library.items.filter((item) => item.gameTagId === targetGameTagId).map(squareFrom));
     } catch (libraryError) {
       if (libraryRequired) throw libraryError;
@@ -919,6 +927,7 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     // reread the cards that were already rewritten.
     let swapped = 0;
     try {
+      if (!(await confirmHost())) return;
       const { cards, pool } = await readSwapSource(targetGameTagId, false);
 
       let skipped = 0;
@@ -993,6 +1002,7 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
    * so the merge never clobbers win patterns or the game mode.
    */
   async function handleSetStyle(stylePreset: string) {
+    if (!(await confirmHost())) return;
     applyStyle(stylePreset);
     await broadcast('style_changed', { stylePreset });
     try {
@@ -1015,6 +1025,7 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     if (!player) return;
     setHostAction('end-night');
     try {
+      if (!(await confirmHost())) return;
       const supabase = createClient();
 
       // Same close-out handleNewRound performs: a final round that nobody won
@@ -1037,6 +1048,21 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
       setHostAction(null);
     }
   }
+
+  async function handleTakeHost() {
+    if (await takeHost()) await broadcast('host_changed', {});
+  }
+
+  // The original host may always take the room back; a friend may step in only
+  // once whoever is hosting has been gone a while.
+  const isStandIn = host.id !== initialRoom.host_id;
+  const offerKind = isStandIn && player?.id === initialRoom.host_id ? 'back' : hostGone ? 'over' : null;
+  const hostOffer: HostOffer | null = offerKind && {
+    kind: offerKind,
+    hostName: host.name,
+    isTaking,
+    onTake: () => void handleTakeHost(),
+  };
 
   // ── Render ────────────────────────────────────────────────────────────────
 
@@ -1066,6 +1092,8 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
         room={initialRoom}
         currentPlayerId={player.id}
         presentPlayers={presentPlayers}
+        hostId={host.id}
+        hostOffer={hostOffer}
         finishedRound={finishedRound}
         // Host can restart from the finished state; GameOver hides the button
         // for non-hosts and shows a "waiting for the host" line instead.
@@ -1083,6 +1111,9 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
           currentPlayerId={player.id}
           presentPlayers={presentPlayers}
           connection={connection}
+          hostId={host.id}
+          hostOffer={hostOffer}
+          confirmHost={confirmHost}
           onStartGame={handleStartGame}
         />
       );
@@ -1094,6 +1125,9 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
           currentPlayerId={player.id}
           presentPlayers={presentPlayers}
           connection={connection}
+          hostId={host.id}
+          hostOffer={hostOffer}
+          confirmHost={confirmHost}
           onMarkSquare={handleMarkSquare}
           onBingoClaim={handleBingoClaim}
           onNewRound={handleNewRound}

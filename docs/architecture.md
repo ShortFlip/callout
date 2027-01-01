@@ -19,11 +19,11 @@ Each game room subscribes to a Supabase Realtime channel: `room:{roomCode}`.
 Broadcasts are sent from `RoomClient.tsx` and received in `useRealtimeRoom`:
 `game_started`, `item_called`, `mark_updated`, `bingo_confirmed` (sent by the
 winner's own tab), `bingo_retracted` (the winner unmarked), `cards_swapped`,
-`style_changed`, `room_closed`. Join/leave is Presence `sync`. A
+`style_changed`, `host_changed`, `room_closed`. Join/leave is Presence `sync`. A
 `postgres_changes` subscription on `rooms` and `games` replays a missed broadcast.
 The payload types live in `useRealtimeRoom.ts`.
 
-**Authority model:** Host is the source of truth for game progression. Only the host can call items and reset rounds.
+**Authority model:** Host is the source of truth for game progression. Only the host can call items and reset rounds. A friend can stand in after the host has been gone a minute (`rooms.acting_host_id`, decision 0011).
 
 ## Identity, cards, wins
 - Identity is a Discord login: the player is found by `auth_id`, and anyone

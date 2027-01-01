@@ -306,6 +306,121 @@ const GAMES = {
     gate('host and friend end on the same round', h.round === 2 && f.round === 2, { host: h.round, friend: f.round });
   },
 
+  // Two friends and a host who vanishes (#98). The app waits a full minute
+  // before it offers the room to anyone, so this game does too.
+  async 'host drops out'() {
+    const { room, windows: [host, a, b, c] } = await startGame([0, 1, 2, 3]);
+    const offered = (w) => w.button('Take Over').isVisible();
+    const hosts = (w) => w.button('New Round').isVisible();
+    const holder = async () => (await rest(`rooms?select=host_id,acting_host_id&id=eq.${room.id}`))[0];
+
+    await host.page.context().close();
+    await sleep(45_000);
+    gate('nobody is offered the room early', !(await offered(a)) && !(await offered(b)));
+    c.dropSocket();
+    const both = await until(async () => (await offered(a)) && (await offered(b)), 30_000);
+    gate('after a minute every friend is', both);
+    gate('but not one who is reconnecting', !(await offered(c)));
+
+    await Promise.all([a, b].map((w) => w.button('Take Over').click({ timeout: 5000 }).catch(() => {})));
+    const settled = await until(async () => (await hosts(a)) !== (await hosts(b)) && !(await offered(a)) && !(await offered(b)));
+    const { host_id, acting_host_id } = await holder();
+    const [standIn, other, seat] = (await hosts(a)) ? [a, b, 1] : [b, a, 2];
+    gate('two clicks at once make one host', settled && acting_host_id === SEATS[seat].playerId && host_id === SEATS[0].playerId);
+    c.restoreSocket();
+
+    await sleep(1200); // host clicks right after a takeover count as its double-click
+    await standIn.button('New Round').click();
+    const everyone = [a, b, c];
+    gate('the stand-in starts a round for everyone', await until(async () =>
+      (await Promise.all(everyone.map((w) => w.store()))).every((s) => s.round === 2), 25_000));
+
+    const back = await openWindow(0, room);
+    await back.ready();
+    gate('the host returns to Take Back, not the controls', await until(() => back.button('Take Back').isVisible()) && !(await hosts(back)));
+    // The stand-in misses the handover, then tries to start a round.
+    standIn.dropSocket();
+    await sleep(500);
+    await back.button('Take Back').click();
+    gate('Take Back returns the controls', await until(() => hosts(back)) && (await holder()).acting_host_id === null);
+    await standIn.button('New Round').click({ timeout: 5000 }).catch(() => {});
+    await sleep(2500);
+    gate('a stand-in who missed that cannot start a round', (await roundsOf(room)).length === 2 && !(await hosts(standIn)), await standIn.toasts());
+    gate('no page errors in the handover', [back, other, standIn, c].every((w) => w.errors.length === 0), [back, other, standIn, c].flatMap((w) => w.errors));
+  },
+
+  // A host who never closed their tab comes back after a friend ran the night.
+  // The handover is written straight to the room here, to skip the minute.
+  async 'old host comes back'() {
+    const handTo = (room, seat) => rest(`rooms?id=eq.${room.id}`, { method: 'PATCH', body: JSON.stringify({ acting_host_id: seat && SEATS[seat].playerId }) });
+
+    const rounds = async () => {
+      const { room, windows: [host, friend] } = await startGame([0, 1]);
+      host.dropSocket();
+      await sleep(800);
+      await host.button(/New Round/).click(); // saved, but its announcement waits
+      await until(async () => (await friend.store()).round === 2);
+      await friend.tap(0, 1);
+      await sleep(1200);
+      await handTo(room, 1);
+      await friend.button('New Round').click({ timeout: 10_000 });
+      await until(async () => (await friend.store()).round === 3);
+      await friend.tap(2);
+      host.restoreSocket();
+      gate('an old host joins the round a stand-in started', await until(async () => (await host.store()).round === 3, 25_000));
+      await sleep(3000);
+      const now = await friend.store();
+      gate('and pulls nobody back', now.round === 3 && now.marks === 1 && (await rowOf(room, 1, 2)).marks === 2 && (await rowOf(room, 1, 3)).marks === 1, now);
+    };
+
+    const calls = async () => {
+      const { room, windows: [host, friend] } = await startGame([0, 2], undefined, { gameMode: 'traditional' });
+      const made = async () => (await rest(`games?select=calls_made&room_id=eq.${room.id}`))[0].calls_made;
+      const shown = (w) => w.page.evaluate(() => window.__callout.getState().calledCount);
+      const call = async (w, n) => { await w.button('Call Next').click({ timeout: 10_000 }); await until(async () => (await made()) === n); };
+      await call(host, 1);
+      host.dropSocket();
+      await sleep(800);
+      await call(host, 2); // saved, but its announcement waits
+      await until(async () => (await shown(friend)) === 2);
+      await handTo(room, 2);
+      await call(friend, 3);
+      await call(friend, 4);
+      host.restoreSocket();
+      gate('an old host catches up on the calls', await until(async () => (await shown(host)) === 4, 25_000));
+      gate('and a late call rewinds nobody', (await shown(friend)) === 4);
+      await handTo(room, null);
+      await call(host, 5);
+      gate('calling carries on from there', (await made()) === 5 && await until(async () => (await shown(friend)) === 5), await made());
+    };
+
+    await Promise.all(Object.entries({ rounds, calls }).map(([part, play]) =>
+      play().catch((err) => gate(`old host comes back: ${part}`, false, { error: err.message.split('\n')[0] }))));
+  },
+
+  // The same, before the first round and after the last one.
+  async 'host drops out of the lobby'() {
+    const room = await makeRoom();
+    const [host, a, b] = await Promise.all([openWindow(0, room), openWindow(1, room), openWindow(2, room)]);
+    await a.page.getByText('3 here').waitFor({ timeout: 45_000 });
+    await host.page.context().close();
+    const take = a.button('Take Over');
+    gate('the lobby offers the room too', await take.waitFor({ timeout: 75_000 }).then(() => true, () => false));
+    // Start Game appears right under the pointer; a double-click must not press it.
+    await take.click();
+    await a.button('Start Game').click({ timeout: 900 }).catch(() => {});
+    await sleep(1500);
+    gate('a double-click only takes over', (await roundsOf(room)).length === 0);
+    await a.button('Start Game').click({ timeout: 10_000 });
+    gate('and the stand-in starts the night', await until(async () => (await a.squares()) > 0 && (await b.squares()) > 0));
+    await a.button('End Night').click();
+    gate('and ends it, keeping Play Again', await until(() => a.button('Play Again').isVisible()) && !(await b.button('Play Again').isVisible()));
+    const back = await openWindow(0, room);
+    gate('Game Over offers Take Back', await until(() => back.button('Take Back').isVisible(), 45_000));
+    await back.button('Take Back').click();
+    gate('which moves Play Again', await until(async () => (await back.button('Play Again').isVisible()) && !(await a.button('Play Again').isVisible())));
+  },
+
   // What a link may do to the person who opens it, and leaving a shared PC.
   async 'links and signing out'() {
     const stored = (w, key) => w.page.evaluate((k) => localStorage.getItem(k), key);
@@ -471,7 +586,7 @@ const only = process.argv[2];
 if (only && !GAMES[only]) throw new Error(`No game called "${only}"`);
 // These wait for the others: on CI's two cores, more windows at once make the
 // timed games miss their clicks.
-const LAST = ['links and signing out'];
+const LAST = ['links and signing out', 'host drops out', 'host drops out of the lobby', 'old host comes back'];
 async function playAll(names) {
   await Promise.all(names.filter((name) => !only || name === only).map(async (name) => {
     try {

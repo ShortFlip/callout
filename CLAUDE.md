@@ -139,6 +139,7 @@ Read the file before changing the code it names. Each keeps the original text ve
 - Every PR plays the game gate, every deploy is checked live and rolled back if broken, quiet hours hold the merge (not the deploy), and only minor and patch whose npm packages are all a week old are safe; the Cloudflare token stays in jobs that run only wrangler; a migration must still work with the version before it — docs/decisions/0008-safe-updates.md
 - Only logins ticked in `public.friends` can read or write anything; every new table needs the restrictive `friends only` policy; room channels are `private: true` and "Allow public access" stays off; the server never refreshes a login — docs/decisions/0009-friends-only.md
 - Card JSON (`items`, `styles`, `card_data`, `marks`, a round's `call_list`, a room's `winPatterns`, and live messages carrying them) is read only through `src/lib/card-data.ts`, never cast; a bad square is blanked in place, never removed; card colors are hex — docs/decisions/0010-card-json-has-one-reader.md
+- Who is hosting is `acting_host_id ?? host_id` through `useRoomHost`, never `room.host_id` alone; every host action awaits `confirmHost()`; a late round start or call count never moves the room backwards — docs/decisions/0011-host-takeover.md
 
 ### Plans
 

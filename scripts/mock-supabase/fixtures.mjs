@@ -298,6 +298,7 @@ export function buildFixtures({ baseUrl, now = new Date() }) {
     const room = {
       id: uuid('5', roomN),
       host_id: IDS.ryann,
+      acting_host_id: null,
       join_code: code,
       name,
       settings,
