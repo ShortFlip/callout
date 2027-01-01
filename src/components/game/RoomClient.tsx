@@ -29,6 +29,7 @@ import { shouldRetractWin } from '@/lib/game/retract';
 import { createWaker, retryUntilLanded, withRetry, RETRY_DELAYS_MS } from '@/lib/utils/retry';
 import { resolveRestoredCard, computeBingoTimeMs } from '@/lib/game/restore';
 import { ensureOwnRow, writeOwnRow } from '@/lib/game/own-row';
+import { parseMarks, parseSquares } from '@/lib/card-data';
 import type { Json, Tables } from '@/lib/supabase/types';
 import type { Room, WinPattern, GameStartedPayload } from '@/types/game';
 import type { SquareItem } from '@/types/card';
@@ -387,7 +388,7 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     applyGamePlayers(rowsRead.value, game.id, playerId);
 
     if (ownRow) {
-      setMyMarks((ownRow.marks ?? []) as number[]);
+      setMyMarks(parseMarks(ownRow.marks));
       return;
     }
 
@@ -850,13 +851,13 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     if (readError) throw readError;
 
     const cards = (rows ?? []).flatMap((row) => {
-      const card = (row.card_data ?? []) as unknown as SquareItem[];
-      if (!Array.isArray(card) || card.length === 0) return [];
+      const card = parseSquares(row.card_data);
+      if (card.length === 0) return [];
       // Marks are saved on a 500ms debounce, so the DB can be a beat behind a
       // fresh tap. Union it with what this tab heard live so a square marked
       // a moment ago is never swapped out from under its player.
       const liveMarks = row.player_id === player.id ? myMarks : (others[row.player_id]?.marks ?? []);
-      const marks = [...new Set([...((row.marks ?? []) as number[]), ...liveMarks])];
+      const marks = [...new Set([...parseMarks(row.marks), ...liveMarks])];
       return [{ playerId: row.player_id, card, marks }];
     });
 

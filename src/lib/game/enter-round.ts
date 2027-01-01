@@ -7,6 +7,7 @@ import { withRetry } from '@/lib/utils/retry';
 import { generateCard } from './shuffle';
 import { loadGamePlayers } from './game-players';
 import { ensureOwnRow } from './own-row';
+import { parseSquares, parseStyles } from '@/lib/card-data';
 
 /**
  * Put this tab on a newly started round: the store, my card, then my row.
@@ -20,9 +21,16 @@ import { ensureOwnRow } from './own-row';
  */
 export async function enterRound(
   supabase: SupabaseClient<Database>,
-  payload: GameStartedPayload,
+  message: GameStartedPayload,
   playerId: string,
 ): Promise<void> {
+  // A live message is JSON like any row. Squares keep their positions, so the
+  // call list still points at the right ones.
+  const payload: GameStartedPayload = {
+    ...message,
+    templateItems: parseSquares(message.templateItems),
+    cardStyles: parseStyles(message.cardStyles),
+  };
   const { gameId, initGame, setMyCard } = useGameStore.getState();
   // Already on this round: the host's own echo, a DB bootstrap that beat the
   // broadcast, or a queued copy. Re-initialising would wipe our marks.

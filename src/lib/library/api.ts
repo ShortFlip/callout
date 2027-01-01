@@ -6,6 +6,7 @@ import { gameLogoPath } from '@/lib/storage-url';
 import type { HeatRow } from '@/lib/library/heat';
 import { isScoredRound } from '@/lib/game/stats';
 import { loadMyRoomIds } from '@/lib/game/co-players';
+import { parseCardRow } from '@/lib/card-data';
 import { chunks, readAllPages, readAllPagesIn } from '@/lib/supabase/paging';
 import { hostCardName, type HostDraft } from '@/lib/library/hosting';
 import type { Json } from '@/lib/supabase/types';
@@ -404,7 +405,7 @@ export async function loadSavedCards(ownerId: string): Promise<CardTemplate[]> {
     .eq('saved', true)
     .order('created_at', { ascending: false });
   if (error) fail('loadSavedCards', 'Could not load your saved cards.', error);
-  return data ?? [];
+  return (data ?? []).map(parseCardRow);
 }
 
 /** One card by id, owner only. Used by /library?card=<id>. */
@@ -416,7 +417,7 @@ export async function loadCard(ownerId: string, cardId: string): Promise<CardTem
     .eq('creator_id', ownerId)
     .maybeSingle();
   if (error) fail('loadCard', 'Could not open that card.', error);
-  return data;
+  return data && parseCardRow(data);
 }
 
 export interface SaveCardInput {
@@ -552,7 +553,7 @@ export async function loadHostChoices(
     .eq('id', templateId)
     .maybeSingle();
   if (cardError) fail('loadHostChoices: card', 'Could not load your last card.', cardError);
-  return { saved, lastRoomCard: card };
+  return { saved, lastRoomCard: card && parseCardRow(card) };
 }
 
 /** Same name, ignoring case and outer spaces. Saved-card and tag names clash on this. */

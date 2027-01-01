@@ -21,6 +21,7 @@ import { SkeletonRows } from '@/components/ui/skeleton-rows';
 import { LoadError } from '@/components/layout/LoadError';
 import { formatNightDate } from '@/lib/utils/night-date';
 import { retryRead } from '@/lib/utils/retry';
+import { parseMarks, parseSquares, parseStyles } from '@/lib/card-data';
 
 /** One player's card in one round. */
 interface RoundPlayer {
@@ -144,8 +145,8 @@ function HistoryPageContent() {
       if (!game || !p) return;
 
       const template = game.rooms?.card_templates ?? null;
-      const card = (row.card_data as SquareItem[]) ?? [];
-      const markIndices = (row.marks as number[]) ?? [];
+      const card = parseSquares(row.card_data);
+      const markIndices = parseMarks(row.marks);
 
       let night = byRoom.get(game.room_id);
       if (!night) {
@@ -154,7 +155,7 @@ function HistoryPageContent() {
           title: game.rooms?.name || game.rooms?.join_code || 'Game night',
           templateName: template?.name ?? null,
           boardSize: template?.board_size ?? 5,
-          styles: (template?.styles as CardStyles) ?? ({} as CardStyles),
+          styles: parseStyles(template?.styles),
           date: game.started_at,
           rounds: [],
           roster: [],

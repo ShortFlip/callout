@@ -87,8 +87,8 @@ back up and an issue labeled `deploy-failed` opens (decision 0008).
 - **Unit tests (in place, gate every PR):** `npm test` runs Vitest over card
   generation and shuffling, game setup, win detection and `bestLine`, the call
   list, the import parser, the card builder, restore, retract, stats, game
-  swaps, the player's own `game_players` row (`own-row`), card styles, the
-  library (add-item, drafts, heat, hosting, legend, logos), the realtime channel
+  swaps, the player's own `game_players` row (`own-row`), card styles,
+  the card JSON reader (`card-data`), the library (add-item, drafts, heat, hosting, legend, logos), the realtime channel
   drop/catch-up/queue key, retry, paging past the 1,000-row cap, Storage URL
   checks, Discord login parsing, the game and library stores and the keepalive
   ping. Pages and components have none.

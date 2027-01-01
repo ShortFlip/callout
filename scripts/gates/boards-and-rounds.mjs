@@ -45,14 +45,14 @@ async function rest(query, init = {}) {
   return res.json();
 }
 
-/** A new lobby hosted by seat 0, copied from the fixture game's settings. */
-async function makeRoom() {
+/** A new lobby hosted by seat 0, copied from the fixture game's settings, on the fixture's card unless one is named. */
+async function makeRoom(templateId) {
   const [fixture] = await rest('rooms?select=*&join_code=eq.GAME22');
   const code = Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ'[Math.floor(Math.random() * 23)]).join('');
   const { template_id, settings, host_id } = fixture;
   const [room] = await rest('rooms', {
     method: 'POST',
-    body: JSON.stringify({ template_id, settings, host_id, join_code: code, name: 'Gate', status: 'waiting' }),
+    body: JSON.stringify({ template_id: templateId ?? template_id, settings, host_id, join_code: code, name: 'Gate', status: 'waiting' }),
   });
   return room;
 }
@@ -67,7 +67,7 @@ async function rowOf(room, seat, roundNumber = 1) {
 const browser = await chromium.launch();
 
 /** One window signed in as a seat, whose network a gate can cut, hang or intercept. */
-async function openWindow(seat, room) {
+async function openWindow(seat, room, address = `/room/${room.join_code}`) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const w = { online: true, socketUp: true, hang: false, intercept: null, errors: [] };
   const sockets = new Set();
@@ -106,12 +106,12 @@ async function openWindow(seat, room) {
     button: (name) => page.getByRole('button', { name }).first(),
     toasts: () => page.locator('[data-sonner-toast]').allInnerTexts(),
   });
-  await page.goto(`${APP}/room/${room.join_code}`);
+  await page.goto(`${APP}${address}`);
   return w;
 }
 
-async function startGame(seats) {
-  const room = await makeRoom();
+async function startGame(seats, templateId) {
+  const room = await makeRoom(templateId);
   const windows = await Promise.all(seats.map((seat) => openWindow(seat, room)));
   await windows[0].button('Start Game').click({ timeout: 45_000 });
   await Promise.all(windows.map((w) => w.ready()));
@@ -120,6 +120,14 @@ async function startGame(seats) {
 }
 
 const isProfileRead = (req) => req.method() === 'GET' && /game_players/.test(req.url()) && /display_name/.test(req.url());
+
+const insert = async (table, row) => (await rest(table, { method: 'POST', body: JSON.stringify(row) }))[0];
+/** True once `sign` is on screen; false as soon as the error page is, or after the wait. */
+async function opens(w, sign) {
+  const broke = w.page.getByText('Something Broke');
+  await until(async () => (await sign.isVisible()) || (await broke.isVisible()), 45_000);
+  return (await sign.isVisible()) && !(await broke.isVisible());
+}
 
 const GAMES = {
   async 'ordinary night'() {
@@ -292,9 +300,75 @@ const GAMES = {
     const [h, f] = [await host.store(), await friend.store()];
     gate('host and friend end on the same round', h.round === 2 && f.round === 2, { host: h.round, friend: f.round });
   },
+
+  // JSON columns hold whatever was written to them. One odd row must cost one
+  // square or one color, never the page it is drawn on.
+  async 'odd saved data'() {
+    const [fixture] = await rest('card_templates?select=*&name=eq.Friday%20Squad%20Night');
+    const card = { ...fixture };
+    delete card.id; // the copy gets its own
+    const oddStyles = { cardBg: { toString: null }, legend: [null, ...fixture.styles.legend] };
+    const oddCard = await insert('card_templates', {
+      ...card, name: 'Odd Card', saved: true, styles: oddStyles, items: [null, { text: 5 }, { text: { a: 1 } }, ...fixture.items],
+    });
+
+    const home = async () => {
+      const w = await openWindow(0, null, '/');
+      gate('Home opens with an odd saved card', await opens(w, w.page.locator(`[data-saved-card="${oddCard.id}"]`)));
+    };
+
+    const history = async () => {
+      const night = await makeRoom(oddCard.id);
+      const game = await insert('games', {
+        room_id: night.id, round_number: 1, status: 'won', seed: 'odd', call_list: [], calls_made: 0, started_at: '2099-01-01T00:00:00Z',
+      });
+      const squares = [null, { text: { a: 1 } }, ...Array.from({ length: 23 }, (_, i) => ({ text: `Square ${i}` }))];
+      await insert('game_players', { game_id: game.id, player_id: SEATS[3].playerId, card_data: squares, marks: 5, won: false });
+      const w = await openWindow(3, null, '/history');
+      gate('History opens a night with odd squares and marks', await opens(w, w.page.getByText('Square 22')));
+    };
+
+    const start = async () => {
+      const { windows: [host] } = await startGame([0, 2], oddCard.id); // Start needs two players
+      gate('a round starts on an odd card', (await host.squares()) === 24);
+      await host.page.reload();
+      gate('and survives a refresh', await opens(host, host.page.locator('.call-flip button').first()));
+    };
+
+    const live = async () => {
+      const { room, windows: [host, friend] } = await startGame([0, 1]);
+      await friend.tap(0, 1);
+      await until(async () => (await rowOf(room, 1)).marks === 2);
+      const words = () => friend.page.locator('.call-flip button').allInnerTexts();
+      const before = await words();
+      const [game] = await roundsOf(room);
+      const mine = `game_players?game_id=eq.${game.id}&player_id=eq.${SEATS[1].playerId}`;
+      const setCard = (card_data) => rest(mine, { method: 'PATCH', body: JSON.stringify({ card_data }) });
+      for (const [what, odd] of [['not a list', {}], ['all blanks', Array(25).fill(null)]]) {
+        await setCard(odd);
+        await sleep(7000); // longer than one catch-up read
+        gate(`host board survives a friend's card that is ${what}`, (await host.squares()) === 24 && (await host.store()).others.includes(2));
+        await friend.page.reload();
+        await friend.ready().catch(() => {});
+        gate(`friend refreshes onto the same card when it is ${what}`, (await friend.store()).marks === 2 && JSON.stringify(await words()) === JSON.stringify(before));
+      }
+      gate('and the marks are still saved', (await rowOf(room, 1)).marks === 2, await rowOf(room, 1));
+    };
+
+    try {
+      // Each part reports for itself, so one failing does not hide the others.
+      await Promise.all(Object.entries({ home, history, start, live }).map(([part, play]) =>
+        play().catch((err) => gate(`odd saved data: ${part}`, false, { error: err.message.split('\n')[0] }))));
+    } finally {
+      await rest(`card_templates?id=eq.${oddCard.id}`, { method: 'PATCH', body: JSON.stringify({ saved: false }) });
+    }
+  },
 };
 
-await Promise.all(Object.entries(GAMES).map(async ([name, play]) => {
+// `node boards-and-rounds.mjs "odd saved data"` plays only that one.
+const only = process.argv[2];
+if (only && !GAMES[only]) throw new Error(`No game called "${only}"`);
+await Promise.all(Object.entries(GAMES).filter(([name]) => !only || name === only).map(async ([name, play]) => {
   try {
     await play();
   } catch (err) {
