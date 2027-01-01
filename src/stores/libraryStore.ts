@@ -9,6 +9,7 @@ import { retryRead } from '@/lib/utils/retry';
 import {
   cardStyles,
   fillEmptySquares,
+  itemsLeft,
   itemsForSave,
   laneKeysFor,
   matchCardItems,
@@ -24,7 +25,7 @@ import type { CardMix, GameColorKey, GameIconKey, LibraryItem, MixLane, Tag, Tag
  * search and selection, and the card being built in the card pane.
  *
  * The card is a list he fills (decision 0004): Add puts one item in the next
- * empty square, Remove empties one, and Fill Empty is the only random step.
+ * empty square, Remove empties one, and Randomize is the only random step.
  * Nothing else reorders or redraws the card: not the size, not the mix, not a
  * library edit (which only drops a deleted item's square or relabels one).
  *
@@ -46,7 +47,7 @@ export interface CardDraft {
   boardSize: number;
   freeSpace: boolean;
   stylePreset: string;
-  /** The split Fill Empty draws with, as proportions. Empty lanes = an even split across the games. */
+  /** The split he wants across the whole card, as proportions. Empty lanes = an even split across the games. */
   mix: CardMix;
   /** The card's real split, squares per game. What Save stores. */
   builtMix: CardMix;
@@ -100,7 +101,7 @@ function writeStoredDraft(draft: CardDraft): void {
   }
 }
 
-/** A fresh seed per Fill, so filling a cleared card again never repeats itself. */
+/** A fresh seed each time, so filling a cleared card again never repeats itself. */
 function freshRng(): () => number {
   return seededRng(crypto.randomUUID());
 }
@@ -131,17 +132,15 @@ interface LibraryState {
   search: string;
   selectedIds: string[];
   /**
-   * The game picked in the Add an Item row's select for the current filter
+   * The game picked in the Add row's menu for the current filter
    * (null = none picked, so the row follows addItemDefaults). Every filter
    * change clears it, so a new view starts on its own default again.
    */
   addPick: { gameTagId: string | null } | null;
-  /** The game last picked in the Add an Item row: its default under All. Memory only, for this session. */
+  /** The game last picked in the Add row: its default under All. Memory only, for this session. */
   addLastGame: string | null;
 
   draft: CardDraft;
-  /** Lanes that asked for more squares than they have items, from the last build. */
-  capped: LaneKey[];
 
   // ── Library ──
   load: (ownerId: string) => Promise<boolean>;
@@ -153,7 +152,7 @@ interface LibraryState {
   toggleSelected: (id: string) => void;
   setSelected: (ids: string[]) => void;
   clearSelection: () => void;
-  /** Pick the Add an Item row's game (null = No Game); remembered as the row's default under All. */
+  /** Pick the Add row's game (null = No Game); remembered as the row's default under All. */
   pickAddGame: (gameTagId: string | null) => void;
   /** Add texts through importItems. `failMessage` replaces the list wording in the error toast. */
   importList: (
@@ -193,7 +192,7 @@ interface LibraryState {
   saveCard: (targetId: string | null) => Promise<boolean>;
 }
 
-/** The items Fill Empty may draw from: the whole library, or a loaded pool card's own items. */
+/** The items Randomize may draw from: the whole library, or a loaded pool card's own items. */
 export function poolFor(items: LibraryItem[], draft: CardDraft): LibraryItem[] {
   if (!draft.poolIds) return items;
   const allowed = new Set(draft.poolIds);
@@ -205,10 +204,9 @@ export function emptySlots(draft: CardDraft): number {
   return Math.max(0, slotsFor(draft.boardSize, draft.freeSpace) - draft.set.length);
 }
 
-/** Items Fill Empty can still draw, per lane: the pool minus what is already on the card. */
+/** Items Randomize can still draw, per lane: the pool minus what is already on the card. */
 export function fillableCounts(items: LibraryItem[], draft: CardDraft): Map<LaneKey, number> {
-  const onCard = new Set(draft.set.map((square) => square.libraryItemId));
-  return countByLane(poolFor(items, draft).filter((item) => !onCard.has(item.id)));
+  return countByLane(itemsLeft(poolFor(items, draft), draft.set));
 }
 
 /** The toast offering a replaced card back, while there is one. */
@@ -267,9 +265,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
    * Put another card in the pane. Unsaved squares are not lost: an Undo offer
    * brings them back, because a link can open a card too (/library?card=).
    */
-  function replaceDraft(draft: CardDraft, capped: LibraryState['capped'] = []): void {
-    const before = { draft: get().draft, capped: get().capped };
-    set({ draft, capped });
+  function replaceDraft(draft: CardDraft): void {
+    const before = { draft: get().draft };
+    set({ draft });
     if (!before.draft.dirty || before.draft.set.length === 0) return;
     withdrawUndo();
     undoOffer = notify.undo('Your unsaved card was replaced.', () => {
@@ -293,7 +291,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     addPick: null,
     addLastGame: null,
     draft: blankDraft(null),
-    capped: [],
 
     async load(ownerId) {
       try {
@@ -339,7 +336,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     },
 
     // A new filter hides rows, so a selection made under the old one is cleared
-    // rather than left to be bulk-edited unseen. The Add an Item row's pick is
+    // rather than left to be bulk-edited unseen. The Add row's pick is
     // cleared too, so the row starts on the new view's default.
     setFilter: (filter) => set({ filter, selectedIds: [], addPick: null }),
     pickAddGame: (gameTagId) => set({ addPick: { gameTagId }, addLastGame: gameTagId }),
@@ -484,11 +481,11 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       if (!ownerId) return;
       const stored = readStoredDraft(ownerId);
       // Restoring is not editing: only an item deleted since then marks it.
-      set({ draft: stored ?? blankDraft(ownerId), capped: [] });
+      set({ draft: stored ?? blankDraft(ownerId) });
       syncSquares();
     },
 
-    // A new card starts empty: he fills it by hand, with Fill Empty, or both.
+    // A new card starts empty: he fills it by hand, with Randomize, or both.
     newCard: () => replaceDraft(blankDraft(get().ownerId)),
 
     loadCard(card) {
@@ -509,7 +506,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       if (squares.length > slots) {
         // A pool card (a legacy card with more items than squares): draw the
         // slots from its own items once. Text-only items cannot be drawn, so
-        // they sit this round out. Fill Empty keeps drawing from this pool
+        // they sit this round out. Randomize keeps drawing from this pool
         // until Use Whole Library.
         const poolIds = squares.map((s) => s.libraryItemId).filter((id): id is string => !!id);
         // Weight each lane by its share of the card's items: an even draw
@@ -519,7 +516,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
         const allowed = new Set(poolIds);
         const pool = get().items.filter((item) => allowed.has(item.id));
         const result = fillEmptySquares({ current: [], pool, slots, mix, rng: freshRng() });
-        replaceDraft({ ...base, poolIds, set: result.set, mix, builtMix: mixFromSet(result.set) }, result.capped);
+        replaceDraft({ ...base, poolIds, set: result.set, mix, builtMix: mixFromSet(result.set) });
       } else {
         // Load exactly, gaps and all: a short legacy card shows its empty squares.
         const own = mixFromSet(squares);
@@ -531,7 +528,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     setBoardSize: (boardSize) => resize({ boardSize }),
     setFreeSpace: (freeSpace) => resize({ freeSpace }),
     setStylePreset: (stylePreset) => set((s) => ({ draft: { ...s.draft, stylePreset, dirty: true } })),
-    // The mix only steers the next Fill Empty. It changes no square, so it is not an edit.
+    // The mix only steers the next Randomize. It changes no square, so it is not an edit.
     setMix: (lanes) => set((s) => ({ draft: { ...s.draft, mix: { lanes } } })),
 
     addItem(itemId) {
@@ -564,7 +561,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
         mix: mixForBuild(draft.mix, laneKeysFor(pool, tags)),
         rng: freshRng(),
       });
-      set({ capped: result.capped });
       if (result.added > 0) setSquares(result.set);
       if (result.shortBy > 0) {
         notify.info(`Ran out of items: ${result.shortBy} ${result.shortBy === 1 ? 'square is' : 'squares are'} still empty`);
@@ -573,7 +569,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
 
     clearCard() {
       setSquares([]);
-      set({ capped: [] });
     },
 
     useWholeLibrary: () => set((s) => ({ draft: { ...s.draft, poolIds: null } })),

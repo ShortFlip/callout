@@ -8,11 +8,15 @@ import {
   mixForBuild,
   mixFromSet,
   planImport,
-  rebalanceLanes,
+  placeSquares,
+  planFill,
+  squareKeys,
+  stepLane,
+  toggleLane,
   fillEmptySquares,
   textKey,
 } from '../card-draft';
-import { buildCardSet, countByLane, type LaneKey } from '@/lib/game/card-builder';
+import { buildCardSet, type LaneKey } from '@/lib/game/card-builder';
 import { seededRng } from '@/lib/game/seed-rng';
 import type { SquareItem } from '@/types/card';
 import type { CardMix, LibraryItem, Tag } from '@/types/library';
@@ -42,7 +46,7 @@ const ids = (set: SquareItem[]) => set.map((s) => s.libraryItemId);
 const inLane = (set: SquareItem[], key: LaneKey) => set.filter((s) => (s.gameTagId ?? null) === key);
 const rng = (seed = 'seed') => seededRng(seed);
 
-/** A full 24-slot card at a 7/17 split, the way Fill Empty fills an empty card. */
+/** A full 24-slot card at a 7/17 split, the way Randomize fills an empty card. */
 function card717(): SquareItem[] {
   return fillEmptySquares({ current: [], pool: POOL, slots: 24, mix: mix([RL, 7], [COD, 17]), rng: rng() }).set;
 }
@@ -83,28 +87,77 @@ describe('lanes and the default mix', () => {
 
   it('reads the real split off a set, ignoring text-only squares', () => {
     const set: SquareItem[] = [...card717(), { text: 'Legacy square' }];
-    expect(mixFromSet(set)).toEqual(mix([RL, 7], [COD, 17]));
+    const split = new Map(mixFromSet(set).lanes.map((l) => [l.gameTagId, l.count]));
+    expect(split).toEqual(new Map([[RL, 7], [COD, 17]]));
   });
 });
 
-describe('rebalanceLanes', () => {
-  const avail = countByLane(POOL);
+describe('the games list: planFill, stepLane, toggleLane', () => {
+  const on = (...picks: Array<[string, string | null]>): SquareItem[] =>
+    picks.map(([id, game]) => ({ text: id, libraryItemId: id, ...(game ? { gameTagId: game } : {}) }));
+  const left = new Map<LaneKey, number>([[RL, 20], [COD, 30], [null, 3]]);
+  const even = defaultMix([RL, COD, null]);
+  const totals = (plan: ReturnType<typeof planFill>) => plan.map((row) => row.onCard + row.draw);
+  const replan = (current: SquareItem[], lanes: CardMix['lanes'], room = left) => planFill({ current, mix: { lanes }, slots: 24, left: room });
 
-  it('keeps the total at the slots when one lane moves', () => {
-    const next = rebalanceLanes(mix([RL, 8], [COD, 8], [null, 8]).lanes, 0, 12, 24, avail);
-    expect(next.map((l) => l.count).reduce((a, b) => a + b, 0)).toBe(24);
-    expect(next[0].count).toBe(12);
+  it('counts squares picked by hand towards their game', () => {
+    const plan = planFill({ current: on(['rl-01', RL], ['rl-02', RL], ['rl-03', RL]), mix: even, slots: 24, left });
+    expect(totals(plan)).toEqual([12, 12, 0]);
+    expect(plan.map((row) => row.draw)).toEqual([9, 12, 0]);
   });
 
-  it('shares the rest in proportion to what the other lanes hold', () => {
-    // No Game only has 3 items, so it is capped and Call of Duty takes the rest.
-    const next = rebalanceLanes(mix([RL, 12], [COD, 12], [null, 0]).lanes, 0, 7, 24, avail);
-    expect(next.map((l) => l.count)).toEqual([7, 17, 0]);
+  it('never goes under what is on the card, and always fills it', () => {
+    const many = on(...Array.from({ length: 15 }, (_, i) => [`rl-${i}`, RL] as [string, string]));
+    expect(totals(planFill({ current: many, mix: even, slots: 24, left }))).toEqual([15, 9, 0]);
   });
 
-  it('shares evenly when the other lanes are all at 0', () => {
-    const next = rebalanceLanes(mix([RL, 24], [COD, 0], [null, 0]).lanes, 0, 18, 24, avail);
-    expect(next.map((l) => l.count)).toEqual([18, 3, 3]);
+  it('leaves room for a square that only has words', () => {
+    expect(totals(planFill({ current: [{ text: 'Old Square' }], mix: even, slots: 24, left }))).toEqual([12, 11, 0]);
+  });
+
+  it('borrows from a game that is off only when the others run out', () => {
+    const plan = replan([], mix([RL, 1], [COD, 0]).lanes, new Map([[RL, 20], [COD, 30]]));
+    expect(totals(plan)).toEqual([20, 4]);
+  });
+
+  it('steps one square at a time and keeps the card full', () => {
+    const more = stepLane(replan([], even.lanes), RL, 1)!;
+    expect(totals(replan([], more))).toEqual([13, 11, 0]);
+    const fewer = stepLane(replan([], more), COD, -1)!;
+    // It goes to a game that is playing, never to one that is off.
+    expect(totals(replan([], fewer))).toEqual([14, 10, 0]);
+  });
+
+  it('cannot step past the items a game has, or take off squares he picked', () => {
+    const current = on(['rl-01', RL]);
+    expect(stepLane(replan(current, mix([RL, 1], [COD, 23]).lanes), RL, -1)).toBeNull();
+    expect(stepLane(replan([], mix([RL, 20], [COD, 4]).lanes), RL, 1)).toBeNull();
+    expect(stepLane(replan([], mix([RL, 24]).lanes, new Map([[RL, 30]])), RL, -1)).toBeNull();
+  });
+
+  it('switches a game off and back on with an even share', () => {
+    const off = toggleLane(replan([], even.lanes), COD);
+    expect(totals(replan([], off, new Map([[RL, 40], [COD, 30]])))).toEqual([24, 0, 0]);
+    const back = toggleLane(replan([], off, new Map([[RL, 40], [COD, 30]])), COD);
+    expect(totals(replan([], back, new Map([[RL, 40], [COD, 30]])))).toEqual([12, 12, 0]);
+  });
+});
+
+describe('placeSquares', () => {
+  it('leaves a hole where a square came off and fills it next', () => {
+    const start = placeSquares([], ['a', 'b', 'c'], 4);
+    expect(start).toEqual(['a', 'b', 'c', null]);
+    const holed = placeSquares(start, ['a', 'c'], 4);
+    expect(holed).toEqual(['a', null, 'c', null]);
+    expect(placeSquares(holed, ['a', 'c', 'd'], 4)).toEqual(['a', 'd', 'c', null]);
+  });
+
+  it('keeps every square when the card shrinks', () => {
+    expect(placeSquares(['a', null, null, 'b'], ['a', 'b'], 2)).toEqual(['a', 'b']);
+  });
+
+  it('tells two squares with the same words apart', () => {
+    expect(squareKeys([{ text: 'Same' }, { text: 'same ' }])).toEqual(['text:same', 'text:same#2']);
   });
 });
 
@@ -135,7 +188,7 @@ describe('fillEmptySquares', () => {
     expect(ids(set)).not.toContain('ng-old');
   });
 
-  it('reads the mix as proportions over the empty squares', () => {
+  it('reads the mix as proportions of the card', () => {
     const { set } = fillEmptySquares({ current: [], pool: POOL, slots: 6, mix: mix([RL, 2], [COD, 1]), rng: rng() });
     expect(inLane(set, RL)).toHaveLength(4);
     expect(inLane(set, COD)).toHaveLength(2);

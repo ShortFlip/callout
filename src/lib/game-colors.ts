@@ -2,23 +2,10 @@ import { Bomb, CarFront, Crosshair, Flame, Gamepad2, Skull, Swords, Target, type
 import type { GameColorKey, GameIconKey } from '@/types/library';
 
 /**
- * The colour each game colour key resolves to: the game marker icon on the
- * board, the legend chips and the library's glyphs.
- *
- * Settled 2026-09-24 (DESIGN.md Part 2 Rulings). Two rules, both measured on
- * the real pixels rather than the tokens:
- * - At least 3:1 against the Latte square (~L0.99), so the 16px marker still
- *   reads on the light theme, and 3:1 on the bare Latte ground (L0.96) too,
- *   except sky at 2.9:1 (the marker never sits on bare ground). Every value
- *   clears 4:1 on the Midnight square. The first-pass values were bright
- *   enough for Midnight only (cyan was 1.7:1 on Latte, sky 2.2:1).
- * - Clear of the colours the board already uses for state: amber (marked,
- *   hue 70), gold (win, ~88), emerald (best line, ~152-162) and violet (free
- *   space, 278). Orange is the nearest to amber, so it is darker and redder
- *   than amber (0.145 apart in OKLab, was 0.097) and cannot pass for a mark.
- *   Rose sits by --destructive (hue 13), which never appears on the board.
- *
- * The DB stores the key, never this string, so retuning is a code change only.
+ * The colour each game was given before the 2027 look. Nothing draws with them
+ * now (decision 0013: every symbol is one colour, and its shape tells games
+ * apart), but the key is stored with every game and every saved card, and a
+ * card's legend still uses it to tell a real game from a broken row.
  */
 export const GAME_COLORS: Record<GameColorKey, string> = {
   sky: 'oklch(0.64 0.15 240)',

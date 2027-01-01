@@ -3,7 +3,6 @@ import {
   allocateMix,
   buildCardSet,
   slotsFor,
-  splitFromPercent,
   type LaneKey,
 } from '../card-builder';
 import { seededRng } from '../seed-rng';
@@ -45,25 +44,6 @@ describe('slotsFor', () => {
 
   it('still costs one slot on an even board, where generateCard puts FREE at floor(N²/2)', () => {
     expect(slotsFor(4, true)).toBe(15);
-  });
-});
-
-describe('splitFromPercent', () => {
-  it('snaps the slider to whole squares', () => {
-    expect(splitFromPercent(20, 24)).toEqual([5, 19]);
-    expect(splitFromPercent(30, 24)).toEqual([7, 17]);
-  });
-
-  it('handles the ends and clamps out-of-range input', () => {
-    expect(splitFromPercent(0, 24)).toEqual([0, 24]);
-    expect(splitFromPercent(100, 24)).toEqual([24, 0]);
-    expect(splitFromPercent(-10, 24)).toEqual([0, 24]);
-    expect(splitFromPercent(150, 24)).toEqual([24, 0]);
-  });
-
-  it('gives an exact half to the first lane, as largest remainder does', () => {
-    expect(splitFromPercent(50, 25)).toEqual([13, 12]);
-    expect(allocateMix(mix([RL, 50], [COD, 50]).lanes, 25, available([[RL, 99], [COD, 99]])).lanes.map((l) => l.count)).toEqual([13, 12]);
   });
 });
 

@@ -1,132 +1,117 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Flame, Plus, Search, Tag as TagIcon, Trash2, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
+import { Check, CheckCheck, ClipboardList, Flame, Gamepad2, ListChecks, ListFilter, Pencil, Plus, Search, Tag as TagIcon, Trash2, X } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { slotsFor } from '@/lib/game/card-builder';
-import { matchesFilter, revealFor } from '@/lib/library/add-item';
-import { textKey } from '@/lib/library/card-draft';
-import { hitRate } from '@/lib/library/heat';
+import { IconButton } from '@/components/ui/icon-button';
+import { addItemDefaults, matchesFilter, revealFor } from '@/lib/library/add-item';
+import { laneKeysFor, mixForBuild, textKey } from '@/lib/library/card-draft';
+import { cardHeat, hitRate } from '@/lib/library/heat';
 import { notify } from '@/lib/library/notify';
 import { cn } from '@/lib/utils';
-import { useLibraryStore } from '@/stores/libraryStore';
-import { AddItemRow } from './AddItemRow';
-import { BTN, GameGlyph, HOVER_CONTROL, chipClass } from './GameGlyph';
-import { PickMenu } from './GameMenu';
+import { poolFor, useLibraryStore } from '@/stores/libraryStore';
+import { GameGlyph } from './GameGlyph';
+import { GameLogoDialog } from './GameLogoDialog';
+import { GamePicker } from './GameMenu';
+import { HostButton } from './HostButton';
+import { ImportDialog } from './ImportDialog';
 import { ItemRow } from './ItemRow';
 import { ConfirmDialog, NewGameDialog, NewTagDialog } from './TagDialogs';
-import { GameLogoDialog } from './GameLogoDialog';
 import type { LibraryItem, Tag } from '@/types/library';
 
-/** Extra-tag chips shown in the filter row; the rest go behind More Tags. */
-const VISIBLE_TAG_CHIPS = 6;
-
-/** How long a row stays lit after Add an Item lands on it; matches .item-flash in globals.css. */
+/** How long a row stays lit after it was added; matches .item-flash in globals.css. */
 const FLASH_MS = 1200;
 
-/** The left pane: filter chips, search, the bulk bar, Add an Item, and every item. */
+const count = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
+
+/**
+ * Every item he has written. Click one to put it on the card or take it off;
+ * type to search, and what is not there yet can be added from the same field.
+ * Changing the library itself (rename, game, tags, delete) sits behind Select
+ * Items, so a stray click while building a card can never edit an item.
+ */
 export function ItemsPane() {
   const items = useLibraryStore((s) => s.items);
   const tags = useLibraryStore((s) => s.tags);
   const filter = useLibraryStore((s) => s.filter);
   const search = useLibraryStore((s) => s.search);
   const selectedIds = useLibraryStore((s) => s.selectedIds);
+  const addPick = useLibraryStore((s) => s.addPick);
+  const addLastGame = useLibraryStore((s) => s.addLastGame);
   const draft = useLibraryStore((s) => s.draft);
   const heat = useLibraryStore((s) => s.heat);
-  // Local UI state: a view preference, not something the card or the DB cares about.
-  const [hottestFirst, setHottestFirst] = useState(false);
-  const hasHeat = Object.keys(heat).length > 0;
-  const setFilter = useLibraryStore((s) => s.setFilter);
-  const setSearch = useLibraryStore((s) => s.setSearch);
-  const toggleSelected = useLibraryStore((s) => s.toggleSelected);
-  const setSelected = useLibraryStore((s) => s.setSelected);
-  const clearSelection = useLibraryStore((s) => s.clearSelection);
-  const renameItem = useLibraryStore((s) => s.renameItem);
-  const setGameFor = useLibraryStore((s) => s.setGameFor);
-  const addTagTo = useLibraryStore((s) => s.addTagTo);
-  const removeTagFrom = useLibraryStore((s) => s.removeTagFrom);
-  const deleteItems = useLibraryStore((s) => s.deleteItems);
-  const addItem = useLibraryStore((s) => s.addItem);
-  const removeItem = useLibraryStore((s) => s.removeItem);
+  const store = useLibraryStore.getState;
+  const { setFilter, setSearch, toggleSelected, renameItem, addItem, removeItem } = store();
 
-  const [newGameOpen, setNewGameOpen] = useState(false);
+  // View preferences: nothing the card or the database cares about.
+  const [hottestFirst, setHottestFirst] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [dialog, setDialog] = useState<'import' | 'game' | 'tag' | 'delete' | null>(null);
+  const [logoGame, setLogoGame] = useState<string | null>(null);
   const [logoOpen, setLogoOpen] = useState(false);
-  const [newTagOpen, setNewTagOpen] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  // The row Add an Item just landed on; n restarts the fade when the same row lights twice.
   const [flash, setFlash] = useState<{ id: string; n: number } | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   const games = useMemo(() => tags.filter((t) => t.kind === 'game'), [tags]);
   const extraTags = useMemo(() => tags.filter((t) => t.kind === 'tag'), [tags]);
   const gameIds = useMemo(() => new Set(games.map((g) => g.id)), [games]);
   const gameById = useMemo(() => new Map(games.map((g) => [g.id, g])), [games]);
-  const activeGame = gameById.get(filter) ?? null;
+  const filterTag = tags.find((t) => t.id === filter);
+  const filterName = filter === 'none' ? 'No Game' : filterTag?.name;
+  const hasHeat = Object.keys(heat).length > 0;
+  const byHeat = hottestFirst && hasHeat;
 
-  const gameCounts = useMemo(() => {
-    const counts = new Map<string | null, number>();
-    for (const item of items) counts.set(item.gameTagId, (counts.get(item.gameTagId) ?? 0) + 1);
-    return counts;
-  }, [items]);
+  // Tonight's games come first. Read from the mix, not from what is on the
+  // card, so the list never reorders under the pointer as he picks.
+  const tonight = useMemo(() => {
+    const pool = poolFor(items, draft);
+    return new Set(mixForBuild(draft.mix, laneKeysFor(pool, tags)).lanes.filter((l) => l.count > 0).map((l) => l.gameTagId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only these parts of the draft matter; the rest changes with every pick
+  }, [items, tags, draft.mix, draft.poolIds]);
 
+  const needle = textKey(search);
   const visible = useMemo(() => {
-    const needle = textKey(search);
-    const shown = items.filter(
-      (item) => matchesFilter(item, filter, gameIds) && (!needle || textKey(item.text).includes(needle)),
-    );
-    if (!hottestFirst || !hasHeat) return shown;
+    // A search looks everywhere: an item hidden by the filter would otherwise read as missing.
+    const shown = items.filter((item) => (needle ? textKey(item.text).includes(needle) : matchesFilter(item, filter, gameIds)));
+    const order = new Map<string | null, number>(games.map((g, i) => [g.id, i]));
+    const rank = (item: LibraryItem) =>
+      (tonight.has(item.gameTagId) ? 0 : games.length + 1) + (order.get(item.gameTagId) ?? games.length);
+    // Array.sort is stable, so within a game the library's own order holds.
+    if (!byHeat) return [...shown].sort((a, b) => rank(a) - rank(b));
     // Hot first; items with no history sink to the bottom (unknown is not cold).
     // More appearances breaks a tie, since that rate is the better-founded one.
-    // Array.sort is stable, so equal items keep the library's own order.
     return [...shown].sort((a, b) => {
       const ra = hitRate(heat[a.id]);
       const rb = hitRate(heat[b.id]);
       if (ra === null || rb === null) return ra === rb ? 0 : ra === null ? 1 : -1;
       return rb - ra || (heat[b.id]?.appearances ?? 0) - (heat[a.id]?.appearances ?? 0);
     });
-  }, [items, filter, search, gameIds, hottestFirst, hasHeat, heat]);
+  }, [items, filter, needle, gameIds, games, tonight, byHeat, heat]);
 
   const onCard = useMemo(
     () => new Set(draft.set.map((s) => s.libraryItemId).filter((id): id is string => !!id)),
     [draft.set],
   );
-  const cardFull = draft.set.length >= slotsFor(draft.boardSize, draft.freeSpace);
+  const heatNow = useMemo(() => (byHeat ? cardHeat(draft.set, items, heat) : null), [byHeat, draft.set, items, heat]);
 
   const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
   const selectedItems = useMemo(() => items.filter((i) => selected.has(i.id)), [items, selected]);
-  const visibleSelected = visible.filter((i) => selected.has(i.id)).length;
-  const allVisibleSelected = visible.length > 0 && visibleSelected === visible.length;
+  const allSelected = visible.length > 0 && visible.every((i) => selected.has(i.id));
 
   // Stable callbacks so memoised rows only re-render when their own item changes.
-  const onSetGame = useCallback((id: string, gameTagId: string | null) => { void setGameFor([id], gameTagId); }, [setGameFor]);
-  // One button per row: it adds the item, or takes it back off when it is already on the card.
-  const onToggleCard = useCallback(
-    (id: string, on: boolean) => { if (on) removeItem(id); else addItem(id); },
-    [addItem, removeItem],
-  );
-
-  // Make an item Add an Item just saved (or found as a duplicate) visible:
-  // drop a search that hides it, go back to All if the filter hides it (he
-  // picked another game than the view's), then light its row.
-  const reveal = useCallback(
-    (item: LibraryItem) => {
-      const state = useLibraryStore.getState();
-      const plan = revealFor(item, state.filter, state.search, gameIds);
-      if (plan.clearSearch) setSearch('');
-      if (plan.showAll) setFilter('all');
-      setFlash((current) => ({ id: item.id, n: (current?.n ?? 0) + 1 }));
-    },
-    [gameIds, setSearch, setFilter],
-  );
+  const onToggleCard = useCallback((id: string, on: boolean) => { if (on) removeItem(id); else addItem(id); }, [addItem, removeItem]);
+  const stopEditing = useCallback(() => setEditingId(null), []);
 
   // After the list has rendered the lit row: bring it into view, and let it go after FLASH_MS.
   useEffect(() => {
@@ -136,264 +121,244 @@ export function ItemsPane() {
     return () => window.clearTimeout(timer);
   }, [flash]);
 
-  const shownTags = extraTags.slice(0, VISIBLE_TAG_CHIPS);
-  const moreTags = extraTags.slice(VISIBLE_TAG_CHIPS);
-  const activeHiddenTag = moreTags.find((t) => t.id === filter);
-  const untagged = gameCounts.get(null) ?? 0;
+  // ── Adding what was typed ──
+  const defaults = addItemDefaults(filter, tags, addLastGame);
+  const newGameId = addPick ? addPick.gameTagId : defaults.gameTagId;
+  // The library never holds the same words twice, so an exact match is the item itself.
+  const isNew = needle.length > 0 && !items.some((item) => textKey(item.text) === needle);
 
-  async function bulkSetGame(game: Tag | null) {
-    const ids = [...selectedIds];
-    if (await setGameFor(ids, game?.id ?? null)) {
-      notify.success(`${ids.length} ${ids.length === 1 ? 'item' : 'items'} moved to ${game ? game.name : 'No Game'}`);
-    }
+  async function addTyped() {
+    const text = search.trim();
+    if (!isNew || adding) return;
+    setAdding(true);
+    const result = await store().importList([text], newGameId, defaults.tagIds, 'Could not add that item. Nothing was added.');
+    setAdding(false);
+    searchRef.current?.focus();
+    // Failed: the store has already said so. The text stays for a retry.
+    if (!result) return;
+    // Clear only what was saved: if he has typed the next one meanwhile, that text is his.
+    if (store().search.trim() === text) setSearch('');
+    const item = store().items.find((i) => textKey(i.text) === textKey(text));
+    if (!item) return;
+    if (revealFor(item, store().filter, '', gameIds).showAll) setFilter('all');
+    setFlash((current) => ({ id: item.id, n: (current?.n ?? 0) + 1 }));
   }
 
-  const tagsOnSelection = extraTags.filter((t) => selectedItems.some((i) => i.tagIds.includes(t.id)));
+  // ── Changing what is selected ──
+  function stopSelecting() {
+    setSelecting(false);
+    setEditingId(null);
+    store().clearSelection();
+  }
+
+  async function moveTo(game: Tag | null) {
+    const ids = [...selectedIds];
+    if (await store().setGameFor(ids, game?.id ?? null)) notify.success(`${count(ids.length)} moved to ${game?.name ?? 'No Game'}`);
+  }
+
+  const none = selectedIds.length === 0;
+  const shownLogoGame = games.find((g) => g.id === logoGame);
 
   return (
-    <section
-      aria-label="Items"
-      className="flex min-h-0 flex-col overflow-hidden rounded-2xl border bg-card"
-    >
-      <div className="space-y-3 border-b px-4 pt-4 pb-3">
-        {/* Filter chips: All, each game, No Game, then extra tags */}
-        <div className="flex flex-wrap items-center gap-1.5" role="toolbar" aria-label="Filter">
-          <button type="button" aria-pressed={filter === 'all'} className={chipClass(filter === 'all')} onClick={() => setFilter('all')}>
-            All
-          </button>
-          {games.map((g) => (
-            <button
-              key={g.id}
-              type="button"
-              aria-pressed={filter === g.id}
-              className={chipClass(filter === g.id)}
-              onClick={() => setFilter(g.id)}
-            >
-              <GameGlyph game={g} size={14} />
-              {g.name}
-              <span className="tabular-nums text-muted-foreground">{gameCounts.get(g.id) ?? 0}</span>
-            </button>
-          ))}
-          <button type="button" aria-pressed={filter === 'none'} className={chipClass(filter === 'none')} onClick={() => setFilter('none')}>
-            No Game
-            <span className="tabular-nums text-muted-foreground">{untagged}</span>
-          </button>
-
-          {shownTags.length > 0 && <span aria-hidden className="w-2" />}
-          {shownTags.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              aria-pressed={filter === t.id}
-              className={cn(chipClass(filter === t.id), 'border-dashed', filter === t.id && 'border-solid')}
-              onClick={() => setFilter(t.id)}
-            >
-              <TagIcon className="size-3.5" strokeWidth={1.75} />
-              {t.name}
-            </button>
-          ))}
-          {moreTags.length > 0 && (
-            <DropdownMenu>
-              <DropdownMenuTrigger className={cn(chipClass(!!activeHiddenTag), 'border-dashed')}>
-                <TagIcon className="size-3.5" strokeWidth={1.75} />
-                {activeHiddenTag ? activeHiddenTag.name : 'More Tags'}
-                <ChevronDown className="size-3.5" strokeWidth={1.75} />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent className="max-h-72 w-56">
-                <DropdownMenuRadioGroup value={activeHiddenTag?.id ?? ''} onValueChange={(id: string) => setFilter(id)}>
-                  {moreTags.map((t) => (
-                    <DropdownMenuRadioItem key={t.id} value={t.id}>
-                      {t.name}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </div>
-
-        {/* Search, count, and either the toolbar actions or the bulk bar */}
-        <div className="flex h-8 items-center gap-3">
-          <Checkbox
-            checked={allVisibleSelected}
-            indeterminate={visibleSelected > 0 && !allVisibleSelected}
-            disabled={visible.length === 0}
-            onCheckedChange={() =>
-              setSelected(allVisibleSelected ? selectedIds.filter((id) => !visible.some((i) => i.id === id)) : [...new Set([...selectedIds, ...visible.map((i) => i.id)])])
-            }
-            aria-label="Select All Shown"
-            className={HOVER_CONTROL}
-          />
-          {/* The search narrows while the bulk bar is up so every bulk action fits at 1280. */}
-          <div className={cn('relative shrink-0', selectedIds.length > 0 ? 'w-32' : 'w-56')}>
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" strokeWidth={1.75} />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search Items"
-              aria-label="Search Items"
-              className="pl-8 text-sm"
-            />
-          </div>
-
-          {selectedIds.length > 0 ? (
-            <div className="flex min-w-0 flex-1 items-center gap-1.5" data-testid="bulk-bar">
-              <span className="shrink-0 text-sm font-medium">
-                <span className="tabular-nums">{selectedIds.length}</span> Selected
-              </span>
-              <div className="flex-1" />
-              <PickMenu
-                label="Set Game"
-                options={games}
-                empty="No Games Yet"
-                render={(g) => (
-                  <>
-                    <GameGlyph game={g} />
-                    {g.name}
-                  </>
-                )}
-                onPick={(g) => void bulkSetGame(g)}
-                extra={{
-                  label: (
-                    <>
-                      <GameGlyph game={null} />
-                      No Game
-                    </>
-                  ),
-                  onPick: () => void bulkSetGame(null),
-                }}
-              />
-              <PickMenu
-                label="Add Tag"
-                options={extraTags}
-                empty="No Tags Yet"
-                render={(t) => t.name}
-                onPick={(t) => void addTagTo([...selectedIds], t.id)}
-              />
-              <PickMenu
-                label="Remove Tag"
-                options={tagsOnSelection}
-                empty="No Tags On These"
-                render={(t) => t.name}
-                onPick={(t) => void removeTagFrom([...selectedIds], t.id)}
-              />
-              <Button variant="destructive" className={BTN} onClick={() => setConfirmDelete(true)}>
-                <Trash2 strokeWidth={1.75} />
-                Delete
-              </Button>
-              {/* Icon-only so all six bulk controls fit on one line at 1280. */}
-              <Button
-                variant="ghost"
-                size="icon"
-                className={BTN}
-                onClick={clearSelection}
-                aria-label="Clear Selection"
-                title="Clear Selection"
-              >
-                <X strokeWidth={1.75} />
-              </Button>
-            </div>
-          ) : (
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <p className="text-[13px] text-muted-foreground" data-testid="item-count">
-                {visible.length === items.length ? (
-                  <><span className="tabular-nums text-foreground">{items.length}</span> {items.length === 1 ? 'Item' : 'Items'}</>
-                ) : (
-                  <><span className="tabular-nums text-foreground">{visible.length}</span> of <span className="tabular-nums text-foreground">{items.length}</span> Items</>
-                )}
-              </p>
-              <div className="flex-1" />
-              {/* Only once there is history to sort by; before that it would do nothing. */}
-              {hasHeat && (
-                <Button
-                  variant={hottestFirst ? 'secondary' : 'outline'}
-                  className={BTN}
-                  aria-pressed={hottestFirst}
-                  onClick={() => setHottestFirst((on) => !on)}
-                  title="Sort By How Often Each Item Gets Marked"
-                >
-                  <Flame strokeWidth={1.75} />
-                  Hottest First
-                </Button>
-              )}
-              {/* With a game's chip picked, its logo is one click away. */}
-              {activeGame && (
-                <Button variant="outline" className={BTN} onClick={() => setLogoOpen(true)} data-testid="game-logo">
-                  <GameGlyph game={activeGame} />
-                  {activeGame.logoUrl ? 'Change Logo' : 'Add Logo'}
-                </Button>
-              )}
-              <Button variant="outline" className={BTN} onClick={() => setNewGameOpen(true)}>
-                <Plus strokeWidth={1.75} />
-                New Game
-              </Button>
-              {/* Hidden until a tag exists: with none, it's a button nothing on the page uses.
-                  Import's Extra Tags still creates the first one. */}
-              {extraTags.length > 0 && (
-                <Button variant="outline" className={BTN} onClick={() => setNewTagOpen(true)}>
-                  <Plus strokeWidth={1.75} />
-                  New Tag
-                </Button>
-              )}
-            </div>
+    <>
+      <div className="flex items-center gap-3">
+        <Search aria-hidden className="size-5 shrink-0" />
+        <input
+          ref={searchRef}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setSearch('');
+            // Enter adds only when nothing matches, so a search for "goal" never becomes an item.
+            if (e.key === 'Enter' && visible.length === 0) void addTyped();
+          }}
+          placeholder={filterName ? `Search Or Add To ${filterName}` : 'Search Or Add An Item'}
+          aria-label="Search Or Add An Item"
+          autoComplete="off"
+          className="h-9 min-w-0 flex-1 border-b-2 border-input bg-transparent text-foreground outline-none transition-colors duration-150 placeholder:text-muted-foreground hover:border-muted-foreground focus:border-primary"
+        />
+        <div className="flex">
+          <DropdownMenu>
+            <DropdownMenuTrigger className={cn('icon-btn', filter !== 'all' && 'is-on')} aria-label={filterName ? `Showing ${filterName}` : 'Filter Items'}>
+              <ListFilter />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="max-h-96 w-64">
+              <DropdownMenuRadioGroup value={filter} onValueChange={(id: string) => setFilter(id)}>
+                <FilterOption value="all" name="All Items" n={items.length} />
+                {games.map((g) => (
+                  <FilterOption key={g.id} value={g.id} name={g.name} n={items.filter((i) => i.gameTagId === g.id).length} glyph={<GameGlyph game={g} />} />
+                ))}
+                <FilterOption value="none" name="No Game" n={items.filter((i) => i.gameTagId === null).length} />
+                {extraTags.length > 0 && <DropdownMenuSeparator />}
+                {extraTags.map((t) => (
+                  <FilterOption key={t.id} value={t.id} name={t.name} n={items.filter((i) => i.tagIds.includes(t.id)).length} glyph={<TagIcon />} />
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {/* Only once there is history to sort by; before that it would do nothing. */}
+          {hasHeat && (
+            <IconButton icon={Flame} label="Most Marked First" on={byHeat} aria-pressed={byHeat} onClick={() => setHottestFirst((on) => !on)} className="tip-left" />
           )}
         </div>
       </div>
 
-      <AddItemRow games={games} onReveal={reveal} />
-
-      {items.length === 0 ? (
-        <div className="grid flex-1 place-items-center p-8">
-          <div className="space-y-1 text-center" data-testid="empty-library">
-            <p className="font-display text-lg font-bold">Your library is empty</p>
-            <p className="text-sm text-muted-foreground">Add one above, or paste a list with Import List.</p>
+      <div className="@container flex min-h-0 flex-col">
+        {isNew && (
+          <div className="mb-2 flex h-10 shrink-0 items-center gap-2 text-foreground" data-testid="add-item">
+            <button
+              type="button"
+              disabled={adding}
+              onClick={() => void addTyped()}
+              className="flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-lg bg-card px-3 outline-none transition-colors duration-150 hover:bg-muted active:opacity-80 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            >
+              <Plus className="size-4 shrink-0 text-primary" />
+              <span className="truncate">Add “{search.trim()}”</span>
+            </button>
+            <span className="shrink-0 text-muted-foreground">to</span>
+            <GamePicker games={games} value={newGameId} onChange={store().pickAddGame} finalFocus={searchRef} />
           </div>
-        </div>
-      ) : visible.length === 0 ? (
-        <div className="grid flex-1 place-items-center p-8">
-          <p className="text-sm text-muted-foreground">No items match. Try another filter or search.</p>
+        )}
+        {items.length === 0 && !needle ? (
+          <div className="grid flex-1 content-center justify-items-center gap-2 text-center" data-testid="empty-library">
+            <p className="text-[1.75rem] font-semibold text-foreground">Your Library Is Empty</p>
+            <p>Type an item above, or paste a whole list with Import List.</p>
+          </div>
+        ) : visible.length === 0 ? (
+          !isNew && <p className="py-4">Nothing in {filterName ?? 'your library'} yet.</p>
+        ) : (
+          // Keyed by filter so a new filter starts at the top, not mid-scroll.
+          <ul
+            key={filter}
+            ref={listRef}
+            aria-label="Library Items"
+            className="grid min-h-0 flex-1 content-start gap-x-6 overflow-x-hidden overflow-y-auto pr-2 [scrollbar-width:thin] @min-[28rem]:grid-cols-2"
+          >
+            {visible.map((item) => (
+              <ItemRow
+                key={item.id}
+                item={item}
+                game={item.gameTagId ? gameById.get(item.gameTagId) ?? null : null}
+                onCard={onCard.has(item.id)}
+                onToggleCard={onToggleCard}
+                selecting={selecting}
+                selected={selected.has(item.id)}
+                onToggleSelected={toggleSelected}
+                showHeat={byHeat}
+                heat={heat[item.id]}
+                editing={editingId === item.id}
+                onRename={renameItem}
+                onStopEditing={stopEditing}
+                flash={flash?.id === item.id ? flash.n : 0}
+              />
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {selecting ? (
+        <div className="tip-up flex h-[3.25rem] items-center" data-testid="bulk-bar">
+          <p className="mr-auto whitespace-nowrap text-foreground tabular-nums">{none ? 'Click Items To Select' : `${selectedIds.length} Selected`}</p>
+          <IconButton
+            icon={CheckCheck}
+            label={allSelected ? 'Select None' : 'Select All Shown'}
+            on={allSelected}
+            disabled={visible.length === 0}
+            onClick={() => store().setSelected(allSelected ? [] : visible.map((i) => i.id))}
+          />
+          <IconButton icon={Pencil} label="Rename" disabled={selectedIds.length !== 1} onClick={() => setEditingId(selectedIds[0])} />
+          <DropdownMenu>
+            <DropdownMenuTrigger className="icon-btn" aria-label="Set Game" disabled={none}><Gamepad2 /></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" side="top" className="max-h-96 w-60">
+              {games.map((g) => (
+                <DropdownMenuItem key={g.id} onClick={() => void moveTo(g)}><GameGlyph game={g} />{g.name}</DropdownMenuItem>
+              ))}
+              {games.length > 0 && <DropdownMenuSeparator />}
+              <DropdownMenuItem onClick={() => void moveTo(null)}><GameGlyph game={null} />No Game</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <DropdownMenu>
+            <DropdownMenuTrigger className="icon-btn" aria-label="Tags" disabled={none}><TagIcon /></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" side="top" className="max-h-96 w-60">
+              {/* Ticked when every selected item has the tag; a click then takes it off them all. */}
+              {extraTags.map((t) => {
+                const all = selectedItems.every((i) => i.tagIds.includes(t.id));
+                return (
+                  <DropdownMenuItem
+                    key={t.id}
+                    closeOnClick={false}
+                    onClick={() => void (all ? store().removeTagFrom([...selectedIds], t.id) : store().addTagTo([...selectedIds], t.id))}
+                    className="justify-between"
+                  >
+                    {t.name}
+                    {all && <Check aria-label="On" />}
+                  </DropdownMenuItem>
+                );
+              })}
+              {extraTags.length > 0 && <DropdownMenuSeparator />}
+              <DropdownMenuItem onClick={() => setDialog('tag')}><Plus />New Tag</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <IconButton icon={Trash2} label="Delete" disabled={none} onClick={() => setDialog('delete')} />
+          <IconButton icon={X} label="Done Selecting" onClick={stopSelecting} className="tip-left" />
         </div>
       ) : (
-        // Keyed by filter so a new filter starts at the top, not mid-scroll.
-        <ul key={filter} ref={listRef} className="min-h-0 flex-1 overflow-y-auto" aria-label="Library Items">
-          {visible.map((item) => (
-            <ItemRow
-              key={item.id}
-              item={item}
-              heat={heat[item.id]}
-              game={item.gameTagId ? gameById.get(item.gameTagId) ?? null : null}
-              games={games}
-              extraTags={extraTags}
-              selected={selected.has(item.id)}
-              onCard={onCard.has(item.id)}
-              cardFull={cardFull}
-              onToggleSelected={toggleSelected}
-              onRename={renameItem}
-              onSetGame={onSetGame}
-              onToggleCard={onToggleCard}
-              flash={flash?.id === item.id ? flash.n : 0}
-            />
-          ))}
-        </ul>
+        <div className="tip-up flex items-center">
+          <IconButton icon={ClipboardList} label="Import List" onClick={() => setDialog('import')} className="tip-right" />
+          <DropdownMenu>
+            <DropdownMenuTrigger className="icon-btn" aria-label="Games"><Gamepad2 /></DropdownMenuTrigger>
+            <DropdownMenuContent side="top" className="max-h-96 w-64">
+              <DropdownMenuItem onClick={() => setDialog('game')}><Plus />New Game</DropdownMenuItem>
+              {games.length > 0 && <DropdownMenuSeparator />}
+              {games.map((g) => (
+                <DropdownMenuItem key={g.id} onClick={() => { setLogoGame(g.id); setLogoOpen(true); }}>
+                  <GameGlyph game={g} />
+                  <span className="truncate">{g.name} Logo</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <IconButton icon={TagIcon} label="New Tag" onClick={() => setDialog('tag')} />
+          <IconButton icon={ListChecks} label="Select Items" disabled={items.length === 0} onClick={() => setSelecting(true)} />
+          {heatNow && heatNow.rate !== null && (
+            <p
+              className="ml-3 whitespace-nowrap tabular-nums"
+              title={`How often this card's squares got marked before, from the ${heatNow.withData} of ${heatNow.total} with a past`}
+              data-testid="card-heat"
+            >
+              Card {Math.round(heatNow.rate * 100)}%
+            </p>
+          )}
+          <div className="ml-auto"><HostButton /></div>
+        </div>
       )}
 
-      <NewGameDialog open={newGameOpen} onOpenChange={setNewGameOpen} />
-      {activeGame && <GameLogoDialog game={activeGame} open={logoOpen} onOpenChange={setLogoOpen} />}
-      <NewTagDialog open={newTagOpen} onOpenChange={setNewTagOpen} />
+      <ImportDialog open={dialog === 'import'} onOpenChange={(open) => setDialog(open ? 'import' : null)} />
+      <NewGameDialog open={dialog === 'game'} onOpenChange={(open) => setDialog(open ? 'game' : null)} />
+      <NewTagDialog open={dialog === 'tag'} onOpenChange={(open) => setDialog(open ? 'tag' : null)} />
+      {shownLogoGame && <GameLogoDialog game={shownLogoGame} open={logoOpen} onOpenChange={setLogoOpen} />}
       <ConfirmDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        title={`Delete ${selectedIds.length} ${selectedIds.length === 1 ? 'item' : 'items'}?`}
+        open={dialog === 'delete'}
+        onOpenChange={(open) => setDialog(open ? 'delete' : null)}
+        title={`Delete ${selectedIds.length} ${selectedIds.length === 1 ? 'Item' : 'Items'}?`}
         body="Saved cards keep their own copies."
         confirmLabel="Delete"
         destructive
         onConfirm={async () => {
-          const count = selectedIds.length;
-          if (await deleteItems([...selectedIds])) {
-            notify.success(`Deleted ${count} ${count === 1 ? 'item' : 'items'}`);
-          }
+          const n = selectedIds.length;
+          if (await store().deleteItems([...selectedIds])) notify.success(`Deleted ${count(n)}`);
         }}
       />
-    </section>
+    </>
+  );
+}
+
+function FilterOption({ value, name, n, glyph }: { value: string; name: string; n: number; glyph?: React.ReactNode }) {
+  return (
+    <DropdownMenuRadioItem value={value} closeOnClick>
+      {glyph ?? <GameGlyph game={null} />}
+      <span className="min-w-0 flex-1 truncate">{name}</span>
+      <span className="tabular-nums">{n}</span>
+    </DropdownMenuRadioItem>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, Loader2, Shuffle } from 'lucide-react';
+import { ArrowRight, Dices, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -41,11 +41,10 @@ type LoadState =
 
 /**
  * Both lists scroll inside the dialog: a 5×5 card can drop 14 squares, and at
- * 800px tall an unbounded list pushes the footer off screen. The thin
- * translucent bar is the rail's, so no white native scrollbar on the glass.
+ * 800px tall an unbounded list pushes the footer off screen.
  */
-const LIST_SCROLL =
-  'max-h-[min(340px,calc(100dvh-340px))] overflow-y-auto pr-1 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.18)_transparent]';
+const LIST = 'max-h-[min(24rem,calc(100dvh-20rem))] overflow-y-auto pr-2 [scrollbar-width:thin]';
+const ROW = 'flex h-9 w-full items-center gap-2.5 text-left';
 
 /** A square's label in a list: its text, or "Image" for a picture-only square. */
 function itemLabel(item: SquareItem): string {
@@ -54,7 +53,7 @@ function itemLabel(item: SquareItem): string {
 
 function Mark({ side }: { side: SwapSide }) {
   if (!side.game) return null;
-  return <GameMark icon={side.game.icon} color={side.game.color} logoUrl={side.game.logoUrl} className="size-4" />;
+  return <GameMark icon={side.game.icon} logoUrl={side.game.logoUrl} className="symbol size-[1.125rem]" />;
 }
 
 /**
@@ -144,19 +143,18 @@ export function SwapPicker({ pending, onClose, onLoadPlan, onSwap }: SwapPickerP
 
   return (
     <Dialog open={!!pending} onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-      <DialogContent className="shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_24px_60px_-20px_rgba(0,0,0,0.9)] sm:max-w-2xl" data-testid="swap-picker">
+      <DialogContent className="gap-5 p-6 sm:max-w-3xl" data-testid="swap-picker">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 font-display text-lg font-bold">
-            Swap
+          <DialogTitle className="flex min-w-0 items-center gap-2.5 pr-8 text-[1.75rem] font-semibold [&_.symbol]:size-6">
             {drop && <Mark side={drop} />}
-            {drop?.name}
-            <ArrowRight className="size-4 opacity-60" />
+            <span className="truncate pb-1">{drop?.name}</span>
+            <ArrowRight aria-label="To" className="size-6 shrink-0 text-muted-foreground" />
             {target && <Mark side={target} />}
-            {target?.name}
+            <span className="truncate pb-1">{target?.name}</span>
           </DialogTitle>
           <DialogDescription>
             {drop && target
-              ? `Pick the ${target.name} squares that take each ${drop.name} square's place. Every card gets the same swap; marked squares and Free stay put.`
+              ? `Every card gets the same swap. Marked squares stay put.`
               : ''}
           </DialogDescription>
         </DialogHeader>
@@ -165,16 +163,16 @@ export function SwapPicker({ pending, onClose, onLoadPlan, onSwap }: SwapPickerP
           // Skeleton rows in the two lists' shape, not a lone spinner: the dialog
           // keeps its size while the squares load (design rule 61).
           <div
-            className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-4"
+            className="grid grid-cols-2 gap-8"
             data-testid="swap-loading"
             aria-busy="true"
             aria-label={`Loading ${target?.name ?? ''} squares`}
           >
             {[0, 1].map((col) => (
               <div key={col} className="flex flex-col gap-1">
-                <div className="mb-2 h-[18px] w-24 rounded-sm bg-muted animate-pulse" />
+                <div className="mb-2 h-5 w-24 rounded-sm bg-muted animate-pulse" />
                 {[0, 1, 2, 3].map((row) => (
-                  <div key={row} className="h-[34px] rounded-md bg-muted animate-pulse" />
+                  <div key={row} className="h-8 rounded-lg bg-muted animate-pulse" />
                 ))}
               </div>
             ))}
@@ -184,7 +182,7 @@ export function SwapPicker({ pending, onClose, onLoadPlan, onSwap }: SwapPickerP
         {load.status === 'error' && (
           <div className="flex flex-col items-center gap-3 py-8 text-center" data-testid="swap-error">
             <p className="text-sm text-destructive">Couldn&apos;t load the squares to swap.</p>
-            <Button variant="outline" className={BTN} onClick={() => setAttempt((n) => n + 1)}>
+            <Button variant="secondary" className={BTN} onClick={() => setAttempt((n) => n + 1)}>
               Try Again
             </Button>
           </div>
@@ -192,36 +190,24 @@ export function SwapPicker({ pending, onClose, onLoadPlan, onSwap }: SwapPickerP
 
         {plan && plan.dropped.length === 0 && (
           <p className="py-8 text-center text-muted-foreground">
-            Nothing to swap — every {drop?.name} square is already marked.
+            Nothing to swap: every {drop?.name} square is already marked.
           </p>
         )}
 
         {plan && plan.dropped.length > 0 && (
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-4">
+          <div className="grid grid-cols-2 gap-8 text-muted-foreground">
             {/* Left: what goes, and what each one becomes as the picks fill in. */}
             <section className="min-w-0">
-              <h3 className={cn(SECTION_LABEL, 'mb-2')}>
-                Replacing
-              </h3>
-              <ul className={cn('flex flex-col gap-1', LIST_SCROLL)} data-testid="swap-dropped">
+              <h3 className={cn(SECTION_LABEL, 'mb-2')}>Coming Off</h3>
+              <ul className={LIST} data-testid="swap-dropped">
                 {plan.dropped.map((item, index) => {
                   const pick = pickedItems[index];
                   return (
-                    <li
-                      key={swapItemKey(item)}
-                      data-item={itemLabel(item)}
-                      className="flex items-center gap-2 rounded-md border border-white/8 bg-white/[0.03] px-2.5 py-1.5"
-                    >
-                      {drop && <Mark side={drop} />}
-                      <span className="min-w-0 flex-1 truncate">{itemLabel(item)}</span>
-                      <ArrowRight className="size-3.5 shrink-0 opacity-50" />
-                      <span
-                        className={cn(
-                          'min-w-0 flex-1 truncate',
-                          pick ? 'font-medium text-foreground' : 'italic text-muted-foreground/70',
-                        )}
-                      >
-                        {pick ? itemLabel(pick) : index < need ? 'Pick One' : 'Stays As Is'}
+                    <li key={swapItemKey(item)} data-item={itemLabel(item)} className={ROW}>
+                      <span title={itemLabel(item)} className={cn('min-w-0 flex-1 truncate', pick && 'line-through')}>{itemLabel(item)}</span>
+                      <ArrowRight className="size-4 shrink-0" />
+                      <span title={pick && itemLabel(pick)} className={cn('min-w-0 flex-1 truncate', pick && 'text-foreground')}>
+                        {pick ? itemLabel(pick) : index < need ? '' : 'Stays'}
                       </span>
                     </li>
                   );
@@ -232,22 +218,17 @@ export function SwapPicker({ pending, onClose, onLoadPlan, onSwap }: SwapPickerP
             {/* Right: the target game's items, none of which is on any card yet. */}
             <section className="min-w-0">
               <div className="mb-2 flex items-center justify-between gap-2">
-                <h3 className={SECTION_LABEL}>
-                  {target?.name} Squares
-                </h3>
-                <span
-                  className={cn('text-[13px] tabular-nums', picks.length === need ? 'text-emerald-400' : 'text-muted-foreground')}
-                  data-testid="swap-count"
-                >
-                  {picks.length} of {need} Picked
+                <h3 className={SECTION_LABEL}>Going On</h3>
+                <span className={cn('text-sm tabular-nums', picks.length === need && 'text-primary')} data-testid="swap-count">
+                  {picks.length} Of {need}
                 </span>
               </div>
               {plan.candidates.length === 0 ? (
-                <p className="rounded-md border border-dashed border-white/12 px-3 py-6 text-center text-muted-foreground">
-                  No {target?.name} squares left that aren&apos;t already on a card. Add more in the Library.
+                <p className="py-4">
+                  Every {target?.name} item is already on a card. Add more in the Library.
                 </p>
               ) : (
-                <ul className={cn('flex flex-col gap-1', LIST_SCROLL)} data-testid="swap-candidates">
+                <ul className={LIST} data-testid="swap-candidates">
                   {plan.candidates.map((item) => {
                     const key = swapItemKey(item);
                     const order = picks.indexOf(key);
@@ -259,26 +240,20 @@ export function SwapPicker({ pending, onClose, onLoadPlan, onSwap }: SwapPickerP
                           type="button"
                           aria-pressed={picked}
                           data-item={itemLabel(item)}
+                          title={itemLabel(item)}
                           disabled={full || busy}
                           onClick={() => toggle(key)}
                           className={cn(
-                            'flex w-full items-center gap-2 rounded-md border px-2.5 py-1.5 text-left transition-colors duration-150 outline-none',
-                            'focus-visible:ring-2 focus-visible:ring-ring',
-                            picked
-                              ? 'border-primary/60 bg-primary/15 text-foreground shadow-[0_0_12px_-4px_var(--color-primary)]'
-                              : 'border-white/8 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.07] active:bg-white/10',
-                            'disabled:cursor-not-allowed disabled:opacity-40',
+                            ROW,
+                            'cursor-pointer rounded-md outline-none transition-colors duration-150 hover:text-foreground active:opacity-80',
+                            'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default disabled:opacity-50',
+                            picked && 'text-foreground',
                           )}
                         >
-                          {target && <Mark side={target} />}
+                          {target && <span className={cn('flex shrink-0', !picked && '[--symbol:currentColor]')}><Mark side={target} /></span>}
                           <span className="min-w-0 flex-1 truncate">{itemLabel(item)}</span>
-                          {picked ? (
-                            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[13px] font-bold tabular-nums text-primary-foreground">
-                              {order + 1}
-                            </span>
-                          ) : (
-                            <Check className="size-4 shrink-0 opacity-0" />
-                          )}
+                          {/* The number is which square on the left it takes. */}
+                          {picked && <span className="shrink-0 font-semibold text-primary tabular-nums">{order + 1}</span>}
                         </button>
                       </li>
                     );
@@ -291,21 +266,21 @@ export function SwapPicker({ pending, onClose, onLoadPlan, onSwap }: SwapPickerP
 
         <DialogFooter className="sm:justify-between">
           <Button
-            variant="outline"
-            className={cn(BTN, 'gap-1.5')}
+            variant="secondary"
+            className={cn(BTN, 'h-10 px-4')}
             disabled={!plan || need === 0 || busy}
             onClick={() => plan && setPicks(plan.suggested.map(swapItemKey))}
             data-testid="swap-pick-for-me"
           >
-            <Shuffle className="size-3.5" />
+            <Dices />
             Pick For Me
           </Button>
           <div className="flex gap-2">
-            <Button variant="outline" className={BTN} disabled={busy} onClick={onClose}>
+            <Button variant="ghost" className={cn(BTN, 'h-10 px-4')} disabled={busy} onClick={onClose}>
               Cancel
             </Button>
             <Button
-              className={BTN_PRIMARY}
+              className={cn(BTN_PRIMARY, 'h-10 px-5')}
               disabled={!plan || need === 0 || picks.length !== need || busy}
               onClick={() => { void confirm(); }}
               data-testid="swap-confirm"

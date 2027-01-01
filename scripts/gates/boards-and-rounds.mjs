@@ -540,7 +540,7 @@ const GAMES = {
       const [card] = await rest('card_templates?select=id,creator_id&name=eq.Friday%20Squad%20Night');
       const w = await openWindow(SEATS.findIndex((s) => s.playerId === card.creator_id), null, '/library');
       const squares = async () => JSON.parse((await stored(w, 'callout:card-draft')) ?? '{}').set?.length ?? 0;
-      await w.button(/^Fill .* Empty/).click({ timeout: 45_000 });
+      await w.button(/^Randomize /).click({ timeout: 45_000 });
       await until(async () => (await squares()) > 0);
       await w.button(/^Remove /).first().click({ timeout: 5000 }).catch(() => {});
       const before = await stored(w, 'callout:card-draft');

@@ -1,4 +1,5 @@
 import { allocateMix, buildCardSet, countByLane, type LaneKey } from '@/lib/game/card-builder';
+import { fisherYates } from '@/lib/game/shuffle';
 import { CARD_PRESETS } from '@/lib/card-styles';
 import type { CardStyles, SquareItem } from '@/types/card';
 import type { CardMix, LegendEntry, LibraryItem, MixLane, Tag } from '@/types/library';
@@ -50,7 +51,7 @@ export function planImport(
 
 /**
  * The mix lanes the page offers: every game that has items (in tag order, so
- * the first game created sits on the left of the split slider), then No Game
+ * the first game created comes first), then No Game
  * when there are untagged items.
  */
 export function laneKeysFor(pool: LibraryItem[], tags: Tag[]): LaneKey[] {
@@ -62,7 +63,7 @@ export function laneKeysFor(pool: LibraryItem[], tags: Tag[]): LaneKey[] {
 }
 
 /**
- * The mix a card uses before anyone has touched the slider: an even split
+ * The mix a card uses before anyone has touched the numbers: an even split
  * across the games, with No Game at 0% (spec: "No Game can join the mix as its
  * own lane, default 0%"). A library with no games at all splits across No Game,
  * so a fresh, untagged library still fills its card.
@@ -77,7 +78,7 @@ export function defaultMix(lanes: LaneKey[]): CardMix {
   };
 }
 
-/** The requested mix, or the default when it is empty (nobody has moved a slider yet). */
+/** The requested mix, or the default when it is empty (nobody has changed a number yet). */
 export function mixForBuild(requested: CardMix, lanes: LaneKey[]): CardMix {
   return requested.lanes.length > 0 ? requested : defaultMix(lanes);
 }
@@ -98,30 +99,125 @@ export function mixFromSet(set: SquareItem[]): CardMix {
   return { lanes };
 }
 
-/**
- * Three-or-more-lane sliders: set one lane to `value` and share what is left
- * across the others in proportion to what they hold now, by largest remainder
- * (allocateMix), capped at the items each has. When every other lane is at 0
- * the rest is shared evenly. The result always totals `slots` unless the
- * library cannot fill it.
- */
-export function rebalanceLanes(
-  lanes: MixLane[],
-  index: number,
-  value: number,
-  slots: number,
-  available: ReadonlyMap<LaneKey, number>,
-): MixLane[] {
-  const total = Math.max(0, Math.floor(slots));
-  const own = Math.min(total, Math.max(0, Math.round(value)));
-  const others = lanes.filter((_, i) => i !== index);
-  const shared = allocateMix(others, total - own, available).lanes;
+/** One game's row in the games list: what is on the card now, and what Randomize would add. */
+export interface LanePlan {
+  lane: LaneKey;
+  /** The mix's number for this game; 0 = not playing it tonight. */
+  weight: number;
+  onCard: number;
+  /** Squares the next Randomize draws from this game. */
+  draw: number;
+  /** Items it still has to draw from. */
+  left: number;
+}
 
-  return lanes.map((lane, i) =>
-    i === index
-      ? { gameTagId: lane.gameTagId, count: own }
-      : { gameTagId: lane.gameTagId, count: shared.find((s) => s.gameTagId === lane.gameTagId)?.count ?? 0 },
-  );
+/**
+ * What Randomize would do, game by game. The mix is the split of the WHOLE
+ * card, so squares picked by hand count towards their game: 12 and 12 stays 12
+ * and 12 however many of them he picks himself. Only the gap is drawn.
+ *
+ * `left` is the items per lane not on the card yet. A lane the mix never
+ * mentions weighs 0, and is drawn from only when the others run out, because a
+ * short card cannot be saved or hosted.
+ */
+export function planFill({
+  current,
+  mix,
+  slots,
+  left,
+}: {
+  current: SquareItem[];
+  mix: CardMix;
+  slots: number;
+  left: ReadonlyMap<LaneKey, number>;
+}): LanePlan[] {
+  const onCard = new Map(mixFromSet(current).lanes.map((lane) => [lane.gameTagId, lane.count]));
+  const textOnly = current.filter((square) => !square.libraryItemId).length;
+  const keys = [...new Set([...mix.lanes.map((lane) => lane.gameTagId), ...left.keys(), ...onCard.keys()])];
+  const weightOf = (key: LaneKey) =>
+    mix.lanes.filter((lane) => lane.gameTagId === key).reduce((sum, lane) => sum + lane.count, 0);
+
+  const room = new Map(keys.map((key) => [key, (left.get(key) ?? 0) + (onCard.get(key) ?? 0)]));
+  const targets = allocateMix(keys.map((key) => ({ gameTagId: key, count: weightOf(key) })), slots - textOnly, room).lanes;
+  // A game already past its number needs nothing, so the others share what is left.
+  const needs = targets.map(({ gameTagId, count }) => ({ gameTagId, count: Math.max(0, count - (onCard.get(gameTagId) ?? 0)) }));
+  const draws = allocateMix(needs, slots - current.length, left).lanes;
+
+  return draws.map(({ gameTagId, count }) => ({
+    lane: gameTagId,
+    weight: weightOf(gameTagId),
+    onCard: onCard.get(gameTagId) ?? 0,
+    draw: count,
+    left: left.get(gameTagId) ?? 0,
+  }));
+}
+
+/** The mix that asks for exactly what the plan shows. */
+const mixOf = (plan: LanePlan[]): MixLane[] =>
+  plan.map(({ lane, onCard, draw }) => ({ gameTagId: lane, count: onCard + draw }));
+
+/**
+ * One more (+1) or one fewer (-1) square for a game. The card always fills up,
+ * so the square comes from the game with the most still to draw, or goes to the
+ * playing game with the fewest. Null when there is nowhere to take or put it.
+ */
+export function stepLane(plan: LanePlan[], lane: LaneKey, by: 1 | -1): MixLane[] | null {
+  const own = plan.find((row) => row.lane === lane);
+  if (!own || (by === 1 ? own.draw >= own.left : own.draw === 0)) return null;
+  const total = (row: LanePlan) => row.onCard + row.draw;
+  const others = plan.filter((row) => row.lane !== lane);
+  const other =
+    by === 1
+      ? others.filter((row) => row.draw > 0).sort((a, b) => b.draw - a.draw)[0]
+      : others
+          .filter((row) => row.draw < row.left)
+          .sort((a, b) => Number(total(b) > 0) - Number(total(a) > 0) || total(a) - total(b))[0];
+  if (!other) return null;
+  return mixOf(plan.map((row) => (row === own ? { ...row, draw: row.draw + by } : row === other ? { ...row, draw: row.draw - by } : row)));
+}
+
+/**
+ * A game switched on or off for tonight. Off hands its squares to the games
+ * still on; on gives it an even share and the rest keep their proportions.
+ */
+export function toggleLane(plan: LanePlan[], lane: LaneKey): MixLane[] {
+  const lanes = mixOf(plan);
+  const off = (plan.find((row) => row.lane === lane)?.draw ?? 0) > 0;
+  const playing = lanes.filter((l) => l.gameTagId !== lane && l.count > 0);
+  const share = playing.length > 0 ? Math.max(1, Math.round(playing.reduce((sum, l) => sum + l.count, 0) / playing.length)) : 1;
+  return lanes.map((l) => (l.gameTagId === lane ? { ...l, count: off ? 0 : share } : l));
+}
+
+/** A name for each square while the card is being built. An old card can hold the same words twice, so repeats are numbered. */
+export function squareKeys(set: SquareItem[]): string[] {
+  const seen = new Map<string, number>();
+  return set.map((square) => {
+    const key = square.libraryItemId ?? `text:${textKey(square.text)}`;
+    const nth = (seen.get(key) ?? 0) + 1;
+    seen.set(key, nth);
+    return nth > 1 ? `${key}#${nth}` : key;
+  });
+}
+
+/**
+ * Where each square sits while the card is being built. The draft is only a
+ * list, so taking one off would pull every later square back a place; instead
+ * a square keeps its place, a removed one leaves a hole, and new ones go in
+ * the first holes. Nothing depends on the places: every player is dealt their
+ * own order.
+ */
+export function placeSquares(before: ReadonlyArray<string | null>, keys: string[], slots: number): Array<string | null> {
+  const wanted = new Set(keys);
+  const places = Array.from({ length: slots }, (_, i) => {
+    const key = before[i] ?? null;
+    return key !== null && wanted.delete(key) ? key : null;
+  });
+  for (const key of wanted) {
+    const hole = places.indexOf(null);
+    if (hole === -1) break;
+    places[hole] = key;
+  }
+  return places;
 }
 
 /** A library item as a square: gameTagId omitted, not null, for No Game (same as card-builder). */
@@ -131,13 +227,18 @@ export function squareFrom(item: LibraryItem): SquareItem {
     : { text: item.text, libraryItemId: item.id };
 }
 
+/** The items a fill may still draw: not on the card, by id or (for a text-only square) by its words. */
+export function itemsLeft(pool: LibraryItem[], current: SquareItem[]): LibraryItem[] {
+  const onCard = new Set(current.map((square) => square.libraryItemId).filter((id): id is string => !!id));
+  const textOnly = new Set(current.filter((square) => !square.libraryItemId).map((square) => textKey(square.text)));
+  return pool.filter((item) => !onCard.has(item.id) && !textOnly.has(textKey(item.text)));
+}
+
 export interface FillResult {
   /** The card as it was, with the drawn squares appended. */
   set: SquareItem[];
   /** How many squares the draw added. */
   added: number;
-  /** Lanes that asked for more squares than they had items left. */
-  capped: LaneKey[];
   /** Squares still empty because the library ran out of items. */
   shortBy: number;
 }
@@ -149,8 +250,9 @@ export interface FillResult {
  *
  * - The draw skips every item already on the card, and any library item whose
  *   text matches a text-only square (a saved card's item the library lost).
- * - `mix` is read as proportions (allocateMix), so the split he set applies to
- *   just the empty squares: 2:1 over 6 empty squares draws 4 and 2.
+ * - `mix` is the whole card's split (planFill), so what he picked by hand
+ *   counts towards it.
+ * - The drawn squares are shuffled, so the card does not fill one game at a time.
  */
 export function fillEmptySquares({
   current,
@@ -166,17 +268,15 @@ export function fillEmptySquares({
   rng: () => number;
 }): FillResult {
   const empty = Math.max(0, Math.floor(slots) - current.length);
-  if (empty === 0) return { set: current, added: 0, capped: [], shortBy: 0 };
+  if (empty === 0) return { set: current, added: 0, shortBy: 0 };
 
-  const onCard = new Set(current.map((square) => square.libraryItemId).filter((id): id is string => !!id));
-  const textOnly = new Set(current.filter((square) => !square.libraryItemId).map((square) => textKey(square.text)));
-  const usable = pool.filter((item) => !onCard.has(item.id) && !textOnly.has(textKey(item.text)));
-
-  const built = buildCardSet({ pool: usable, slots: empty, mix, rng });
+  const usable = itemsLeft(pool, current);
+  const plan = planFill({ current, mix, slots, left: countByLane(usable) });
+  const draw = { lanes: plan.map((row) => ({ gameTagId: row.lane, count: row.draw })) };
+  const built = buildCardSet({ pool: usable, slots: empty, mix: draw, rng });
   return {
-    set: [...current, ...built.set],
+    set: [...current, ...fisherYates(built.set, rng)],
     added: built.set.length,
-    capped: built.capped,
     shortBy: Math.max(0, empty - built.set.length),
   };
 }

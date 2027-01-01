@@ -85,6 +85,9 @@
      Before this, xl and 2xl scaled to 11.2 and 14.4px, which made Home cards
      and the game panels read rounder than the rest. 2xl and up all stop at 10
      so no existing class can reach past the cap. */
+  /* Menus and dialogs size their text with this, and on a half-width window
+     1rem is 14px, which would take it under the 13px floor. */
+  --text-sm: max(13px, 0.9375rem);
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: var(--radius);
@@ -215,9 +218,7 @@
   backface-visibility: hidden;
 }
 
-/* ── Panels on the pages not rebuilt yet (Library, History, Leaderboard) ───
-   A flat, half-strength card tone, so the cards inside still stand out. Goes
-   when those pages move to the new layout. */
+/* ── The one panel left: the card on StatusPage (Something Broke) ──────── */
 .glass {
   background: color-mix(in srgb, var(--room), var(--card) 45%);
 }
@@ -243,7 +244,9 @@
   color: var(--symbol, var(--hue, var(--primary)));
 }
 
-.square.is-lit .symbol {
+.square.is-lit .symbol,
+[role^="menuitem"]:focus .symbol,
+[role="option"]:focus .symbol {
   color: inherit;
 }
 
@@ -278,6 +281,13 @@ button.square:active {
 button.square:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -4px;
+}
+
+/* A card being built: the words are struck out under the pointer, because a
+   click takes the square off. */
+button.square.is-removable:is(:hover, :focus-visible) {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
 }
 
 .square.is-called {
@@ -394,6 +404,17 @@ button.square.is-lit:hover {
   left: auto;
   right: 0;
   transform: none;
+}
+
+.icon-btn.tip-right::after {
+  left: 0;
+  transform: none;
+}
+
+/* A plus or a minus beside its number says what it does, and a name popping up
+   over the next row on every click would hide that row's number. */
+.icon-btn.no-tip::after {
+  content: none;
 }
 
 /* Your picture is the last thing in the top bar. It is pinned once for the

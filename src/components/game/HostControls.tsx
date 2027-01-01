@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { ArrowLeftRight, Check, DoorOpen, Palette, RefreshCw } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, Check, DoorOpen, Palette, RefreshCw } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -71,7 +71,9 @@ export function HostControls({
                 onClick={() => setPending(pair)}
                 className="whitespace-nowrap"
               >
-                {pair.drop.name} To {pair.target.name}
+                {pair.drop.name}
+                <ArrowRight aria-label="To" />
+                {pair.target.name}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>

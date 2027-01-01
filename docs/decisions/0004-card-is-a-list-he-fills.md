@@ -51,3 +51,19 @@ key is ignored, and its squares load as they were.
 Legacy pool cards (more items than squares) still draw their slots once on
 load, and Fill Empty keeps drawing from that card's own items until Use Whole
 Library.
+
+## Changed 2027-01-01: the card is drawn as a card
+
+The rule stands; how it looks and two details changed with the new Library.
+
+- Fill Empty is called **Randomize**. The split sliders became a plus and a minus per
+  game, and clicking a game's name leaves it out or puts it back.
+- **A game's number covers the whole card**, not only the empty squares: 12 and 12
+  stays 12 and 12 however many of them he picks by hand, and Randomize draws the
+  rest (`planFill`). Games at 0 are drawn from only when the others run out.
+- Empty rows became empty squares on a full-size card. A removed square leaves a hole
+  and nothing slides up (`placeSquares`); the places are for looking at only, since
+  every player is dealt their own order.
+- Drawn squares are shuffled, so the card does not fill one game at a time.
+- `MixControl.tsx` and `ui/popover.tsx` are gone; the code is in `GameMix.tsx`,
+  `CardPane.tsx` and `card-draft.ts`.

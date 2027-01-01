@@ -14,6 +14,8 @@ interface BingoSquareProps {
   isLine?: boolean;
   /** Absent draws a plain square with nothing to click. */
   onMark?: () => void;
+  /** The card is being built: the click takes this square off it. */
+  building?: boolean;
   /** The square's game from the card's legend; null or absent draws it without a symbol. */
   game?: BoardGame | null;
   /** Just the game's symbol, for a card too small to hold words. */
@@ -36,6 +38,7 @@ export function BingoSquare({
   isCalled = false,
   isLine = false,
   onMark,
+  building = false,
   game = null,
   symbolOnly = false,
 }: BingoSquareProps) {
@@ -68,6 +71,14 @@ export function BingoSquare({
 
   // FREE is never the player's to mark, so it is not a button anywhere.
   if (!onMark || isFree) return <div className={className}>{face}</div>;
+
+  if (building) {
+    return (
+      <button type="button" onClick={onMark} aria-label={`Remove ${text} From Card`} className={cn(className, 'is-removable sq-marked')}>
+        {face}
+      </button>
+    );
+  }
 
   return (
     <button type="button" onClick={onMark} aria-pressed={isMarked} className={cn(className, isMarked && 'sq-marked')}>
