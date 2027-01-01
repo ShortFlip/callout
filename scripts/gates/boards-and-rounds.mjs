@@ -72,7 +72,7 @@ async function openWindow(seat, room, address = `/room/${room.join_code}`) { // 
   // The first games open about twenty windows at once. On CI's two cores that
   // takes 24 to 33 seconds, and Playwright gives up on a page after 30.
   context.setDefaultNavigationTimeout(60_000);
-  const w = { online: true, socketUp: true, hang: false, intercept: null, errors: [] };
+  const w = { online: true, socketUp: true, deaf: false, hang: false, intercept: null, errors: [] };
   const sockets = new Set();
   // Once per window: a page that forgets its player must stay without one.
   await context.addInitScript((id) => {
@@ -82,7 +82,8 @@ async function openWindow(seat, room, address = `/room/${room.join_code}`) { // 
   }, SEATS[seat].browserId);
   await context.routeWebSocket(/:54399\//, (ws) => {
     if (!w.online || !w.socketUp) return void ws.close();
-    ws.connectToServer();
+    const server = ws.connectToServer();
+    server.onMessage((message) => { if (!w.deaf) ws.send(message); });
     sockets.add(ws);
   });
   await context.route(/:54399\/rest\//, async (route) => {
@@ -382,8 +383,7 @@ const GAMES = {
       const shown = (w) => w.page.evaluate(() => window.__callout.getState().calledCount);
       const call = async (w, n) => { await w.button('Call Next').click({ timeout: 10_000 }); await until(async () => (await made()) === n); };
       await call(host, 1);
-      // Call Next stays disabled until its announcement is delivered. A drop
-      // before that leaves it waiting for the socket, and call 2 cannot happen.
+      // Call Next stays disabled until its announcement is delivered.
       await until(() => host.button('Call Next').isEnabled());
       host.dropSocket();
       await sleep(800);
@@ -402,6 +402,27 @@ const GAMES = {
 
     await Promise.all(Object.entries({ rounds, calls }).map(([part, play]) =>
       play().catch((err) => gate(`old host comes back: ${part}`, false, { error: err.message.split('\n')[0] }))));
+  },
+
+  // The socket dies between a message leaving and the server's answer. Nothing
+  // ever answers that send, so Call Next stayed gray until a refresh and the
+  // message was lost (decision 0014).
+  async 'drop right after a call'() {
+    const { room, windows: [host, friend] } = await startGame([0, 1], undefined, { gameMode: 'traditional' });
+    const made = async () => (await rest(`games?select=calls_made&room_id=eq.${room.id}`))[0].calls_made;
+    const shown = (w) => w.page.evaluate(() => window.__callout.getState().calledCount);
+    host.deaf = true; // still connected, but no answers get back
+    await host.button('Call Next').click({ timeout: 10_000 });
+    await until(async () => (await made()) === 1);
+    await sleep(500);
+    gate('the host sees a saved call before its answer', (await shown(host)) === 1, await shown(host));
+    host.dropSocket();
+    gate('Call Next comes back after a drop', await until(() => host.button('Call Next').isEnabled(), 5000));
+    host.deaf = false;
+    host.restoreSocket();
+    await host.button('Call Next').click({ timeout: 5000 }).catch(() => {});
+    gate('and the next call reaches everyone', await until(async () => (await made()) === 2 && (await shown(host)) === 2 && (await shown(friend)) === 2, 20_000), [await made(), await shown(host), await shown(friend)]);
+    gate('no page errors after that drop', [host, friend].every((w) => w.errors.length === 0), [host, friend].flatMap((w) => w.errors));
   },
 
   // Who was first, when two players finish together (#95). Each part holds one
@@ -685,7 +706,7 @@ const only = process.argv[2];
 if (only && !GAMES[only]) throw new Error(`No game called "${only}"`);
 // These wait for the others: on CI's two cores, more windows at once make the
 // timed games miss their clicks.
-const LAST = ['links and signing out', 'host drops out', 'host drops out of the lobby', 'old host comes back', 'win places'];
+const LAST = ['links and signing out', 'host drops out', 'host drops out of the lobby', 'old host comes back', 'drop right after a call', 'win places'];
 async function playAll(names) {
   await Promise.all(names.filter((name) => !only || name === only).map(async (name) => {
     try {

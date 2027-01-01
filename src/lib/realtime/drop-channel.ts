@@ -30,3 +30,40 @@ export function createChannelDropper<C extends object>(
     return true;
   };
 }
+
+/** Tells the sends still waiting on a channel that it is gone. One per channel. */
+export interface DropSignal {
+  /** The send's own answer, or 'dropped' if the channel goes first. */
+  orDropped: <T>(send: Promise<T>) => Promise<T | 'dropped'>;
+  fire: () => void;
+}
+
+/**
+ * Removing a channel clears its listeners, and a send's answer AND its timeout
+ * both arrive through those. So a send caught by a drop never settles: whoever
+ * awaits it hangs until a refresh, and the message never reaches the reconnect
+ * queue (Call Next stayed gray, decision 0014). Racing it against the drop
+ * gives every send an answer.
+ *
+ * A Set of waiters, not one shared promise: a channel lives all night, and
+ * racing thousands of sends against one promise would keep them all in memory.
+ */
+export function createDropSignal(): DropSignal {
+  const waiting = new Set<() => void>();
+  let fired = false;
+  return {
+    orDropped: (send) => {
+      if (fired) return Promise.resolve('dropped');
+      return new Promise((resolve, reject) => {
+        const drop = () => resolve('dropped');
+        waiting.add(drop);
+        send.then(resolve, reject).finally(() => waiting.delete(drop));
+      });
+    },
+    fire: () => {
+      fired = true;
+      for (const drop of waiting) drop();
+      waiting.clear();
+    },
+  };
+}

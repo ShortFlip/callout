@@ -55,6 +55,10 @@ export function CallerPanel({ gameId, confirmHost, onCallNext }: CallerPanelProp
         return;
       }
 
+      // Saved, so show it now: the echo that used to move this screen is lost in a drop.
+      // Not if the night moved to another round meanwhile, and never backwards.
+      const now = useGameStore.getState();
+      if (now.gameId === gameId && newCount > now.calledCount) now.setCalledCount(newCount);
       await onCallNext(newCount);
     } catch (err) {
       console.error('Failed to call next item:', err);

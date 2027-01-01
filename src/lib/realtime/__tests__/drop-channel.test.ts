@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createChannelDropper } from '../drop-channel';
+import { createChannelDropper, createDropSignal } from '../drop-channel';
 
 /**
  * A stand-in for Supabase: removing a channel fires that channel's status
@@ -64,5 +64,29 @@ describe('createChannelDropper', () => {
     expect(drop(first)).toBe(false);
     // A resubscribed channel is a new object and gets its own retry.
     expect(drop(second)).toBe(true);
+  });
+});
+
+describe('createDropSignal', () => {
+  const never = () => new Promise<string>(() => {});
+
+  it('answers every send still waiting when the channel drops', async () => {
+    const signal = createDropSignal();
+    const sends = [signal.orDropped(never()), signal.orDropped(never())];
+    signal.fire();
+    await expect(Promise.all(sends)).resolves.toEqual(['dropped', 'dropped']);
+  });
+
+  it('passes on the real answer, or the real failure, when that comes first', async () => {
+    const signal = createDropSignal();
+    await expect(signal.orDropped(Promise.resolve('ok'))).resolves.toBe('ok');
+    await expect(signal.orDropped(Promise.reject(new Error('no')))).rejects.toThrow('no');
+    signal.fire();
+  });
+
+  it('never waits on a channel that is already gone', async () => {
+    const signal = createDropSignal();
+    signal.fire();
+    await expect(signal.orDropped(never())).resolves.toBe('dropped');
   });
 });

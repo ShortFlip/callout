@@ -9,7 +9,7 @@ import { loadGamePlayers } from '@/lib/game/game-players';
 import { useGameStore } from '@/stores/gameStore';
 import { enqueuePending, pendingKey, shouldFlushPending, type PendingBroadcast } from '@/lib/realtime/pending-key';
 import { CATCH_UP_INTERVAL_MS } from '@/lib/realtime/catch-up';
-import { createChannelDropper } from '@/lib/realtime/drop-channel';
+import { createChannelDropper, createDropSignal, type DropSignal } from '@/lib/realtime/drop-channel';
 import type { Player } from '@/types/player';
 import type { WinPattern, GameStartedPayload } from '@/types/game';
 
@@ -97,7 +97,8 @@ export function useRealtimeRoom(
 ) {
   const [presentPlayers, setPresentPlayers] = useState<PresencePlayer[]>([]);
   const [connection, setConnection] = useState<ConnectionState>('connecting');
-  const channelRef = useRef<RealtimeChannel | null>(null);
+  // The channel with its drop signal: every send goes through both, or it can wait forever.
+  const channelRef = useRef<{ channel: RealtimeChannel; signal: DropSignal } | null>(null);
   const onRoomClosedRef = useRef(onRoomClosed);
   const onRoundChangedRef = useRef(onRoundChanged);
   const onStyleChangedRef = useRef(onStyleChanged);
@@ -174,14 +175,14 @@ export function useRealtimeRoom(
      * receiver would ignore it anyway — but a queued game_started for a round
      * newer than ours goes out (shouldFlushPending), or the room never starts.
      */
-    async function flushPending(channel: RealtimeChannel) {
+    async function flushPending(channel: RealtimeChannel, signal: DropSignal) {
       while (pendingRef.current.length > 0 && !cancelled) {
         const next = pendingRef.current[0];
         if (!shouldFlushPending(next, useGameStore.getState()) || (next.event === 'game_started' && await isReplaced(next))) {
           pendingRef.current = pendingRef.current.filter((p) => p !== next);
           continue;
         }
-        const result = await channel.send({ type: 'broadcast', event: next.event, payload: next.payload });
+        const result = await signal.orDropped(channel.send({ type: 'broadcast', event: next.event, payload: next.payload }));
         if (result !== 'ok') return;
         // By identity: a newer copy may have replaced this key meanwhile.
         pendingRef.current = pendingRef.current.filter((p) => p !== next);
@@ -221,7 +222,8 @@ export function useRealtimeRoom(
       if (status === 'playing') onRoundChangedRef.current?.();
     }
 
-    function subscribe(): RealtimeChannel {
+    function subscribe(): { channel: RealtimeChannel; signal: DropSignal } {
+      const signal = createDropSignal();
       const channel = supabase.channel(`room:${roomCode}`, {
         config: {
           // private: the server checks the friends list on joining (migration
@@ -423,7 +425,7 @@ export function useRealtimeRoom(
             });
             // What we failed to say while down goes out first — a bingo claimed
             // mid-drop is announced now rather than never.
-            await flushPending(channel);
+            await flushPending(channel, signal);
             if (cancelled) return;
             // Anything we missed while the socket was down is in the DB.
             const { gameId } = useGameStore.getState();
@@ -462,7 +464,9 @@ export function useRealtimeRoom(
             // first report per channel tears down and schedules a retry.
             if (!dropChannel(channel)) return;
             setConnection('reconnecting');
-            if (channelRef.current === channel) channelRef.current = null;
+            if (channelRef.current?.channel === channel) channelRef.current = null;
+            // After the ref is cleared, so what these sends queue waits for the next channel.
+            signal.fire();
             const delay = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)];
             attempt++;
             retryTimer = setTimeout(() => {
@@ -472,7 +476,7 @@ export function useRealtimeRoom(
           }
         });
 
-      return channel;
+      return { channel, signal };
     }
 
     channelRef.current = subscribe();
@@ -481,7 +485,7 @@ export function useRealtimeRoom(
       cancelled = true;
       if (retryTimer) clearTimeout(retryTimer);
       for (const timer of insertTimers) clearTimeout(timer);
-      if (channelRef.current) supabase.removeChannel(channelRef.current);
+      if (channelRef.current) supabase.removeChannel(channelRef.current.channel);
       channelRef.current = null;
     };
     // Only re-subscribe on identity changes; the store setters and the
@@ -557,7 +561,7 @@ export function useRealtimeRoom(
 
   /**
    * Send a broadcast event to the room channel. Never silently drops: with no
-   * channel (mid-backoff) or no server ack, the event is queued and flushed on
+   * channel (mid-backoff), no server ack or a drop while waiting for one, the event is queued and flushed on
    * the next SUBSCRIBED.
    */
   async function broadcast(event: string, payload: Record<string, unknown>): Promise<void> {
@@ -566,12 +570,12 @@ export function useRealtimeRoom(
       // Replace an older copy under the same key rather than stacking them.
       pendingRef.current = enqueuePending(pendingRef.current, event, payload);
     };
-    const channel = channelRef.current;
-    if (!channel) {
+    const live = channelRef.current;
+    if (!live) {
       enqueue();
       return;
     }
-    const result = await channel.send({ type: 'broadcast', event, payload });
+    const result = await live.signal.orDropped(live.channel.send({ type: 'broadcast', event, payload }));
     if (result !== 'ok') {
       enqueue();
       return;
