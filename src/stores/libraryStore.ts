@@ -211,6 +211,15 @@ export function fillableCounts(items: LibraryItem[], draft: CardDraft): Map<Lane
   return countByLane(poolFor(items, draft).filter((item) => !onCard.has(item.id)));
 }
 
+/** The toast offering a replaced card back, while there is one. */
+let undoOffer: string | number | null = null;
+
+/** Take the offer down: the new card has edits of its own now, or he left the page. */
+export function withdrawUndo(): void {
+  if (undoOffer !== null) notify.dismiss(undoOffer);
+  undoOffer = null;
+}
+
 export const useLibraryStore = create<LibraryState>((set, get) => {
   /** Replace the card's squares: Save stores the real split, and the draft is now an edit. */
   function setSquares(next: SquareItem[]): void {
@@ -252,6 +261,22 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     const next = cut > 0 ? draft.set.slice(0, slots) : draft.set;
     set({ draft: { ...draft, set: next, builtMix: mixFromSet(next), dirty: true } });
     if (cut > 0) notify.info(`Removed the last ${cut} ${cut === 1 ? 'square' : 'squares'} to fit`);
+  }
+
+  /**
+   * Put another card in the pane. Unsaved squares are not lost: an Undo offer
+   * brings them back, because a link can open a card too (/library?card=).
+   */
+  function replaceDraft(draft: CardDraft, capped: LibraryState['capped'] = []): void {
+    const before = { draft: get().draft, capped: get().capped };
+    set({ draft, capped });
+    if (!before.draft.dirty || before.draft.set.length === 0) return;
+    withdrawUndo();
+    undoOffer = notify.undo('Your unsaved card was replaced.', () => {
+      undoOffer = null;
+      set(before);
+      syncSquares(); // an item may have been deleted since
+    });
   }
 
   return {
@@ -464,7 +489,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     },
 
     // A new card starts empty: he fills it by hand, with Fill Empty, or both.
-    newCard: () => set({ draft: blankDraft(get().ownerId), capped: [] }),
+    newCard: () => replaceDraft(blankDraft(get().ownerId)),
 
     loadCard(card) {
       const styles = (card.styles ?? {}) as CardStyles;
@@ -494,11 +519,11 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
         const allowed = new Set(poolIds);
         const pool = get().items.filter((item) => allowed.has(item.id));
         const result = fillEmptySquares({ current: [], pool, slots, mix, rng: freshRng() });
-        set({ draft: { ...base, poolIds, set: result.set, mix, builtMix: mixFromSet(result.set) }, capped: result.capped });
+        replaceDraft({ ...base, poolIds, set: result.set, mix, builtMix: mixFromSet(result.set) }, result.capped);
       } else {
         // Load exactly, gaps and all: a short legacy card shows its empty squares.
         const own = mixFromSet(squares);
-        set({ draft: { ...base, set: squares, mix: own, builtMix: own }, capped: [] });
+        replaceDraft({ ...base, set: squares, mix: own, builtMix: own });
       }
     },
 
@@ -577,6 +602,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       }
     },
   };
+});
+
+// Undo would throw away whatever was done to the new card, so the first edit
+// ends the offer. Looking at other saved cards does not.
+useLibraryStore.subscribe((state, prev) => {
+  if (state.draft !== prev.draft && state.draft.dirty) withdrawUndo();
 });
 
 // Persist the card draft (never the library) whenever it changes.

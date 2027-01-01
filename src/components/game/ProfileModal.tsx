@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { Loader2, LogIn, BadgeCheck } from 'lucide-react';
+import { Loader2, LogIn, LogOut, BadgeCheck } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { usePlayerStore } from '@/stores/playerStore';
-import { signInWithDiscord } from '@/lib/auth/sign-in';
+import { signInWithDiscord, signOut } from '@/lib/auth/sign-in';
 import { PlayerAvatar } from '@/components/ui/PlayerAvatar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,6 +32,7 @@ export function ProfileModal({ open, onOpenChange }: ProfileModalProps) {
   const [displayName, setDisplayName] = useState(player?.display_name ?? '');
   const [isSaving, setIsSaving] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
 
   // Identity resolves after first render, so the useState initializer above
   // sees a null player. Without this the name field opens blank. (Seen live
@@ -52,6 +53,13 @@ export function ProfileModal({ open, onOpenChange }: ProfileModalProps) {
     setIsSigningIn(true);
     await signInWithDiscord();
     setIsSigningIn(false);
+  }
+
+  async function handleSignOut() {
+    setIsSigningOut(true);
+    await signOut();
+    // Only a failure gets here; success is already loading the sign-in wall.
+    setIsSigningOut(false);
   }
 
   async function handleSave() {
@@ -135,7 +143,11 @@ export function ProfileModal({ open, onOpenChange }: ProfileModalProps) {
             {linkedAs ? (
               <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">
                 <BadgeCheck className="w-4 h-4 text-success" strokeWidth={1.75} />
-                <span>Linked as <span className="font-semibold">{linkedAs}</span></span>
+                <span className="min-w-0 flex-1 truncate">Linked as <span className="font-semibold">{linkedAs}</span></span>
+                <Button variant="outline" size="sm" onClick={handleSignOut} disabled={isSigningOut}>
+                  {isSigningOut ? <Loader2 className="animate-spin" /> : <LogOut strokeWidth={1.75} />}
+                  Sign Out
+                </Button>
               </div>
             ) : (
               <>

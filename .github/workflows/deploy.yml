@@ -69,7 +69,7 @@ jobs:
       - name: Start the mock app
         run: |
           MOCK_FRIENDS_ONLINE=0 npm run dev:mock > mock.log 2>&1 &
-          for path in / /room/GAME22; do
+          for path in / /room/GAME22 /library /leaderboard /history; do
             curl -sf --retry 30 --retry-delay 2 --retry-all-errors -m 90 -o /dev/null "http://localhost:3123$path"
           done
 

@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // `next dev` only. By default it drops a page nobody has opened for a minute
+  // and recompiles it on the next visit, which reloads other open windows: in
+  // the game gate that lands in the middle of a game.
+  onDemandEntries: { maxInactiveAge: 60 * 60 * 1000, pagesBufferLength: 25 },
   // Callout must never be framed by another site (clickjacking the Claim or
   // End Night buttons). X-Frame-Options covers old browsers, frame-ancestors
   // the current ones. Deliberately NOT a full CSP yet: script-src and friends

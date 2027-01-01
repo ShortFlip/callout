@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/client';
 import { toast } from 'sonner';
 import { getBrowserId, setBrowserId } from '@/lib/utils/browser-id';
 import { discordProfile, takeOAuthError, type DiscordProfile } from '@/lib/auth/discord';
+import { takeSignInStarted } from '@/lib/auth/sign-in';
 import { usePlayerStore } from '@/stores/playerStore';
 import { PlayerAvatar } from '@/components/ui/PlayerAvatar';
 import { DisplayNameDialog } from './DisplayNameDialog';
@@ -65,12 +66,15 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
     const supabase = createClient();
 
     // A cancelled or misconfigured Discord sign-in lands back here with error
-    // params instead of a code. Say what Discord/Supabase said (the setup
-    // rounds need the exact text) and clean the URL so a reload is quiet.
+    // params instead of a code. The exact text goes to the console (setup
+    // rounds need it), the toast only speaks if this tab really left for
+    // Discord, and the URL is cleaned so a reload is quiet.
+    const signInStarted = takeSignInStarted();
     const oauthError = takeOAuthError(new URL(window.location.href));
     if (oauthError) {
       window.history.replaceState(window.history.state, '', oauthError.cleaned);
-      toast.error(`Discord sign-in failed: ${oauthError.message}`);
+      console.error('Discord sign-in came back with an error:', oauthError.raw);
+      if (signInStarted) toast.error(oauthError.message);
     }
 
     // getSession() also finishes a Discord sign-in: the browser client swaps

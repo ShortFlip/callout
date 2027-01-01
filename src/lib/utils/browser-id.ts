@@ -28,3 +28,8 @@ export function getBrowserId(): string {
 export function setBrowserId(id: string): void {
   localStorage.setItem(BROWSER_ID_KEY, id);
 }
+
+/** Forget this browser's player, on sign-out. The next visit starts a new id. */
+export function forgetBrowserId(): void {
+  localStorage.removeItem(BROWSER_ID_KEY);
+}

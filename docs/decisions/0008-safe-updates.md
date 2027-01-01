@@ -23,6 +23,8 @@
   6. No update merges until every npm package it brings in has been public for
      7 days (`check-package-ages.mjs`), security updates included. An age that
      can't be worked out holds the update and assigns it to the owner.
+     Only CI runs from this repo and the update's own branch count. One that
+     ended without passing assigns the update to the owner.
   7. The Cloudflare token is a secret of the `production` environment, which
      only `master` may use, and only the `deploy` and `rollback` jobs name it.
      They install with `--ignore-scripts` and run nothing but wrangler. Any
