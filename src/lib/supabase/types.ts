@@ -92,6 +92,30 @@ export type Database = {
           },
         ]
       }
+      friends: {
+        Row: {
+          approved: boolean
+          auth_id: string
+          discord_id: string | null
+          discord_name: string | null
+          requested_at: string
+        }
+        Insert: {
+          approved?: boolean
+          auth_id: string
+          discord_id?: string | null
+          discord_name?: string | null
+          requested_at?: string
+        }
+        Update: {
+          approved?: boolean
+          auth_id?: string
+          discord_id?: string | null
+          discord_name?: string | null
+          requested_at?: string
+        }
+        Relationships: []
+      }
       game_nights: {
         Row: {
           created_at: string
@@ -407,14 +431,6 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      claim_player: {
-        Args: { p_claim_code: string }
-        Returns: {
-          browser_id: string
-          display_name: string
-          id: string
-        }[]
-      }
       generate_claim_code: { Args: never; Returns: string }
       get_login_player: {
         Args: never
@@ -435,7 +451,9 @@ export type Database = {
           isSetofReturn: true
         }
       }
-      link_player: { Args: { p_player_id: string }; Returns: boolean }
+      is_friend: { Args: never; Returns: boolean }
+      request_access: { Args: never; Returns: boolean }
+      room_exists: { Args: { p_code: string }; Returns: boolean }
       get_my_player: {
         Args: { p_browser_id: string }
         Returns: {

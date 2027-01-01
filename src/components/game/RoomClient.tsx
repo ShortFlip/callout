@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { GameLobby } from './GameLobby';
 import { GameView } from './GameView';
@@ -43,6 +43,14 @@ interface RoomClientProps {
 export function RoomClient({ initialRoom }: RoomClientProps) {
   const router = useRouter();
   const { player, isLoading } = usePlayer();
+  // The server reads the room with this browser's login cookie and cannot renew
+  // it, so renew an expired one first. If that fails the server finds no
+  // readable room, and RoomShell keeps this game up and asks again.
+  const refreshRoom = useCallback(() => {
+    void createClient().auth.getSession()
+      .catch((err) => console.error('Session check before refresh failed:', err))
+      .finally(() => router.refresh());
+  }, [router]);
   // The DB bootstrap below, reachable from the hook. A ref (set in an effect)
   // rather than the function itself so the hook's channel never resubscribes
   // just because this component re-rendered.
@@ -52,7 +60,7 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     initialRoom.id,
     player,
     // room_closed → re-render the server component so status 'finished' shows GameOver
-    () => router.refresh(),
+    () => refreshRoom(),
     // A newer round exists that we never got game_started for → load it from the DB.
     () => {
       restoreRoundRef.current?.().catch((err) => console.error('Round restore failed:', err));
@@ -164,9 +172,9 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
   // server component still holds the old rooms.status, so re-render it.
   useEffect(() => {
     if (gameId && initialRoom.status !== 'playing') {
-      router.refresh();
+      refreshRoom();
     }
-  }, [gameId, initialRoom.status, router]);
+  }, [gameId, initialRoom.status, refreshRoom]);
 
   // A finished room never runs the round restore (that is for rooms still
   // playing), so after a refresh the store is empty and Game Over read
@@ -413,7 +421,7 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     // Deps are deliberately narrowed to the identity fields: `initialRoom` is a
     // fresh object on every server re-render, so depending on it (or on
     // `initialRoom.settings`) would re-run this whole reconnect fetch on every
-    // router.refresh().
+    // refreshRoom().
   }, [initialRoom.status, initialRoom.id, initialRoom.template_id, player?.id, gameId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Event handlers ────────────────────────────────────────────────────────
@@ -431,7 +439,7 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
   async function handleStartGame(payload: Required<GameStartedPayload>) {
     // The room is 'playing' by now. A retried Start may find this tab already
     // on the round, where no gameId change is left to trigger the refresh.
-    router.refresh();
+    refreshRoom();
     await announceRound(payload);
   }
 
@@ -807,7 +815,7 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
         if (roomError) throw roomError;
         // room_reopened isn't a thing — game_started above already moved every
         // client's store; the refresh swaps the server-rendered shell.
-        router.refresh();
+        refreshRoom();
       }
     } catch (err) {
       console.error('Failed to start new round:', err);
@@ -1019,7 +1027,7 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
       if (error) throw error;
 
       await broadcast('room_closed', {});
-      router.refresh();
+      refreshRoom();
     } catch (err) {
       console.error('Failed to end game:', err);
       toast.error('Could not end the game.');

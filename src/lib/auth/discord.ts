@@ -4,7 +4,7 @@ import type { User } from '@supabase/supabase-js';
  * Sign in with Discord. A Discord login is the same on every PC, so it is the
  * identity that cannot drift the way a localStorage browser_id did (five rows
  * for one person by the Callout rename). The player row is found by auth_id;
- * public.link_player hands an existing row to the login the first time.
+ * a login with no row yet makes a new one, once Ryann has approved it.
  */
 
 /** What Callout shows and syncs from a Discord login. */

@@ -27,9 +27,9 @@ The payload types live in `useRealtimeRoom.ts`.
 
 ## Identity, cards, wins
 - Identity is a Discord login: the player is found by `auth_id`, and anyone
-  not signed in sees `SignInWall`. A browser's first sign-in links the row its
-  `browserId` (or a `?claim=` link) points at; after that the browser does not
-  matter. Anonymous play survives only behind `NEXT_PUBLIC_ALLOW_ANONYMOUS`,
+  not signed in sees `SignInWall`. A new login sees `WaitingForApproval` until
+  Ryann ticks it in `public.friends`; the database refuses it everything until
+  then (decision 0009). Anonymous play survives only behind `NEXT_PUBLIC_ALLOW_ANONYMOUS`,
   which `.env.mock` sets for the mock (decision 0007).
 - **Seed-based RNG:** Use a seeded PRNG (e.g., `mulberry32`) so each player's card is reproducible from `(templateId, gameSeed, playerId)`. Every round draws N² items from the template's pool (Fisher-Yates, or column-locked); the card is also stored in `game_players.card_data`.
 

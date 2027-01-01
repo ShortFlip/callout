@@ -130,13 +130,14 @@ Dependabot's minor and patch PRs merge and deploy themselves once CI passes (`.g
 Read the file before changing the code it names. Each keeps the original text verbatim.
 
 - Stay on Next.js + Supabase Realtime + Zustand + shadcn/ui — no custom socket server, no Redux; versions come from `package.json` — docs/decisions/0001-stack-choices.md
-- A win is whatever the claimant's tab detects; no Edge Function, RLS open, and that must change before outsiders join — docs/decisions/0002-client-side-win-verification.md
+- A win is whatever the claimant's tab detects; no Edge Function (its "RLS open" half is replaced by 0009) — docs/decisions/0002-client-side-win-verification.md
 - Every room keeps a `template_id` (unsaved cards are `saved = false` rows; Remove unsaves, never deletes); owner-only writes check the returned row count; after regenerating types, re-mark `players.Insert.claim_code` optional — docs/decisions/0003-item-library.md
 - The card is a list he fills: new cards start empty, Add never evicts, Fill Empty is the only random step, and nothing else moves a square — docs/decisions/0004-card-is-a-list-he-fills.md
 - Design audit rulings: captions are Title Case via SECTION_LABEL, radius caps at 10 (panels 10, cards 8, controls 6), loading lists use SkeletonRows and spinners live only in their button — docs/decisions/0005-design-audit-2026-10-04.md
-- Discord sign-in is required (anonymous only on the mock); a session finds its player by `auth_id`, never `browser_id`; rows change hands only via `link_player`; one row per login; linked players wear their Discord avatar — docs/decisions/0007-discord-login-is-the-identity.md
+- Discord sign-in is required (anonymous only on the mock); a session finds its player by `auth_id`, never `browser_id`; one row per login; linked players wear their Discord avatar — docs/decisions/0007-discord-login-is-the-identity.md
 - Never call `removeChannel` inside that channel's own status callback; a dropped channel goes through `createChannelDropper` (once, on a microtask) and only its first report moves the backoff — docs/decisions/0006-dropped-channel-removed-once.md
 - Every PR plays the game gate, every deploy is checked live and rolled back if broken, quiet hours hold the merge (not the deploy), and only minor and patch are safe; a migration must still work with the version before it — docs/decisions/0008-safe-updates.md
+- Only logins ticked in `public.friends` can read or write anything; every new table needs the restrictive `friends only` policy; room channels are `private: true` and "Allow public access" stays off; the server never refreshes a login — docs/decisions/0009-friends-only.md
 
 ### Plans
 
@@ -148,7 +149,7 @@ The first-written plan, kept verbatim in `docs/spec/`. Where it disagrees with t
 
 - Replaced by decision 0007: the plan had no login, only a `browserId` and a claim code. Kept as history — docs/spec/identity-without-login.md
 - Cards stay seed-reproducible but `card_data` is what the app reads; `custom` win patterns are unimplemented — docs/spec/seeded-cards-and-win-patterns.md
-- The migrations and `types.ts` are the schema, not the planned table list; RLS is open, `game_nights` unused — docs/spec/database-schema-as-planned.md
+- The migrations and `types.ts` are the schema, not the planned table list; RLS is friends-only (0009), `game_nights` unused — docs/spec/database-schema-as-planned.md
 - The Phase 1–5 plan is history: where it disagrees with the code, the code wins; ask before building a plan item — docs/spec/original-phase-plan.md
 - Import `cn` from `@/lib/utils`, never `@/lib/utils/cn` (the old example's path does not exist) — docs/spec/component-pattern-example.md
 
@@ -156,4 +157,4 @@ The first-written plan, kept verbatim in `docs/spec/`. Where it disagrees with t
 
 ## Known gaps
 
-Tracked as GitHub Issues (`gh issue list`); none block a game night. RLS and client-side wins are #1 (decision 0002).
+Tracked as GitHub Issues (`gh issue list`); none block a game night. Client-side wins are decision 0002.
