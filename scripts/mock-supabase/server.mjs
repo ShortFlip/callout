@@ -92,7 +92,7 @@ function defaults(table) {
     case 'games':
       return { id, call_list: [], calls_made: 0, status: 'active', win_pattern: null, started_at: now, ended_at: null };
     case 'game_players':
-      return { id, card_data: [], marks: [], won: false, finish_position: null, bingo_time_ms: null };
+      return { id, card_data: [], marks: [], won: false, finish_position: null, bingo_time_ms: null, win_pattern: null, taken_back_claim: null };
     case 'tags':
       return { id, kind: 'tag', color: null, icon: null, logo_url: null, created_at: now };
     case 'library_items':
@@ -603,6 +603,30 @@ async function handleRest(req, res, url) {
       room.acting_host_id = me === room.host_id ? null : me;
       emitChange('rooms', 'UPDATE', room, old);
       return send(req, res, 200, me);
+    }
+    // Same answers as migration 20270102000000, tested in win-places.test.ts.
+    if (fn === 'claim_win' || fn === 'retract_win') {
+      const game = db.games.find((g) => g.id === args.p_game_id);
+      const row = db.game_players.find((r) => r.game_id === args.p_game_id && r.player_id === args.p_player_id);
+      if (fn === 'claim_win' && (!row || row.taken_back_claim === args.p_claim)) return send(req, res, 200, null);
+      const winners = () => db.game_players
+        .filter((r) => r.game_id === args.p_game_id && r.won)
+        .sort((a, b) => (a.finish_position ?? Infinity) - (b.finish_position ?? Infinity));
+      const before = new Map(db.game_players.filter((r) => r.game_id === args.p_game_id).map((r) => [r, structuredClone(r)]));
+      const oldGame = structuredClone(game);
+      if (fn === 'claim_win') {
+        row.marks = args.p_marks;
+        if (!row.won) Object.assign(row, { win_pattern: args.p_pattern, bingo_time_ms: args.p_bingo_time_ms, finish_position: winners().length + 1, won: true });
+      } else if (row && (!args.p_claim || row.taken_back_claim !== args.p_claim)) {
+        Object.assign(row, { taken_back_claim: args.p_claim ?? row.taken_back_claim, won: false, finish_position: null, bingo_time_ms: null, win_pattern: null, marks: args.p_marks ?? row.marks });
+      }
+      winners().forEach((r, i) => { r.finish_position = i + 1; });
+      const [first] = winners();
+      if (first) Object.assign(game, { status: 'won', win_pattern: first.win_pattern ?? game.win_pattern, ended_at: game.status === 'won' ? game.ended_at : new Date().toISOString() });
+      else if (game.status === 'won') Object.assign(game, { status: 'active', win_pattern: null, ended_at: null });
+      for (const [r, old] of before) if (JSON.stringify(r) !== JSON.stringify(old)) emitChange('game_players', 'UPDATE', r, old);
+      if (JSON.stringify(game) !== JSON.stringify(oldGame)) emitChange('games', 'UPDATE', game, oldGame);
+      return send(req, res, 200, fn === 'claim_win' ? row.finish_position : null);
     }
     throw new PgError(404, 'PGRST202', `Could not find the function public.${fn} in the schema cache`);
   }

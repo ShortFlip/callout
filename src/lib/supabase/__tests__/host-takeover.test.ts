@@ -1,8 +1,8 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PGlite } from '@electric-sql/pglite';
+import type { PGlite } from '@electric-sql/pglite';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { SUPABASE_STAND_INS } from './supabase-stand-ins';
+import { MIGRATIONS, migratedDb } from './supabase-stand-ins';
 
 /*
  * take_host, run on real Postgres (PGlite), because the mock Supabase only
@@ -11,7 +11,6 @@ import { SUPABASE_STAND_INS } from './supabase-stand-ins';
  * never wins.
  */
 
-const MIGRATIONS = join(process.cwd(), 'supabase', 'migrations');
 const FILE = '20270101000000_host_takeover.sql';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const HOST = { auth: id(1), player: id(11) };
@@ -41,20 +40,7 @@ async function room() {
 }
 
 beforeAll(async () => {
-  db = new PGlite();
-  await db.exec(SUPABASE_STAND_INS);
-  const people = [HOST, JESS, MARCO, STRANGER];
-  for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
-    if (file === '20261231000000_friends_only.sql') {
-      for (const [n, p] of people.entries()) {
-        await db.exec(`
-          insert into auth.users values ('${p.auth}', false);
-          insert into auth.identities values ('${p.auth}', 'discord', 'd-${n}', '{}');
-          insert into public.players (id, browser_id, auth_id, display_name) values ('${p.player}', 'b-${n}', '${p.auth}', 'P${n}');`);
-      }
-    }
-    await db.exec(readFileSync(join(MIGRATIONS, file), 'utf8'));
-  }
+  db = await migratedDb([HOST, JESS, MARCO, STRANGER]);
   await db.exec(`update public.friends set approved = false where auth_id = '${STRANGER.auth}'`);
 }, 60_000);
 

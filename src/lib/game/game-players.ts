@@ -16,7 +16,7 @@ export async function readGamePlayers(supabase: SupabaseClient<Database>, gameId
   // replayed winners get the round's pattern without a second query.
   const { data, error } = await supabase
     .from('game_players')
-    .select('player_id, card_data, marks, won, finish_position, players!game_players_player_id_fkey(display_name, avatar_url), games!game_players_game_id_fkey(win_pattern)')
+    .select('player_id, card_data, marks, won, finish_position, win_pattern, players!game_players_player_id_fkey(display_name, avatar_url), games!game_players_game_id_fkey(win_pattern)')
     .eq('game_id', gameId);
   if (error) {
     console.error('Failed to load other players:', error);
@@ -149,13 +149,12 @@ export function applyGamePlayers(
     store.addWinner({
       playerId: row.player_id,
       displayName: profile?.display_name ?? 'Player',
-      // Only the first winner's pattern is stored on the game — close enough
-      // for the banner label after a replay.
-      pattern: (game?.win_pattern as WinPattern | null) ?? 'row',
+      // Rows saved before win_pattern existed have only the round's.
+      pattern: ((row.win_pattern ?? game?.win_pattern) as WinPattern | null) ?? 'row',
       finishPosition: row.finish_position ?? undefined,
     });
-    // Our own win in the DB means the auto-claim must not fire again and
-    // rewrite finish_position when our marks are restored.
+    // Our own win in the DB means the auto-claim must not fire again
+    // when our marks are restored.
     if (row.player_id === selfPlayerId) store.setHasClaimed(true);
   }
 

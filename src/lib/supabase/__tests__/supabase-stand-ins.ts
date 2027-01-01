@@ -1,3 +1,9 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
+
+export const MIGRATIONS = join(process.cwd(), 'supabase', 'migrations');
+
 /** The parts of Supabase the migrations lean on, for tests that run them on PGlite. */
 export const SUPABASE_STAND_INS = `
   create role anon; create role authenticated; create role service_role bypassrls;
@@ -25,3 +31,22 @@ export const SUPABASE_STAND_INS = `
   grant all on storage.objects, realtime.messages to anon, authenticated;
   create publication supabase_realtime;
 `;
+
+/** Every migration on a fresh database, with these people signed up and approved as friends. */
+export async function migratedDb(people: { auth: string; player: string }[]): Promise<PGlite> {
+  const db = new PGlite();
+  await db.exec(SUPABASE_STAND_INS);
+  for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
+    // friends_only approves whoever already has a Discord login.
+    if (file === '20261231000000_friends_only.sql') {
+      for (const [n, p] of people.entries()) {
+        await db.exec(`
+          insert into auth.users values ('${p.auth}', false);
+          insert into auth.identities values ('${p.auth}', 'discord', 'd-${n}', '{}');
+          insert into public.players (id, browser_id, auth_id, display_name) values ('${p.player}', 'b-${n}', '${p.auth}', 'P${n}');`);
+      }
+    }
+    await db.exec(readFileSync(join(MIGRATIONS, file), 'utf8'));
+  }
+  return db;
+}

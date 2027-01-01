@@ -30,7 +30,7 @@ import { checkWin, freeIndexOf } from '@/lib/game/win-detection';
 import { shouldRetractWin } from '@/lib/game/retract';
 import { createWaker, retryUntilLanded, withRetry, RETRY_DELAYS_MS } from '@/lib/utils/retry';
 import { resolveRestoredCard, computeBingoTimeMs } from '@/lib/game/restore';
-import { ensureOwnRow, writeOwnRow } from '@/lib/game/own-row';
+import { claimWin, ensureOwnRow, writeOwnRow } from '@/lib/game/own-row';
 import { parseCallList, parseMarks, parseSquares } from '@/lib/card-data';
 import type { Json, Tables } from '@/lib/supabase/types';
 import type { Room, WinPattern, GameStartedPayload } from '@/types/game';
@@ -163,6 +163,9 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
   // tell that it no longer stands. Per round: winning the next round must not
   // cancel the save of a win from the last one.
   const winClaims = useRef(new Map<string, number>());
+  // The id of the win I am holding, per round. Taking it back names it, so a
+  // claim request that arrives late cannot bring it back (decision 0012).
+  const heldClaim = useRef(new Map<string, string>());
   function bumpWinClaim(gid: string): number {
     const next = (winClaims.current.get(gid) ?? 0) + 1;
     winClaims.current.set(gid, next);
@@ -208,7 +211,7 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
         if (!game || cancelled) return;
         const { data: rows, error: rowsError } = await supabase
           .from('game_players')
-          .select('player_id, finish_position, players!game_players_player_id_fkey(display_name)')
+          .select('player_id, finish_position, win_pattern, players!game_players_player_id_fkey(display_name)')
           .eq('game_id', game.id)
           .eq('won', true);
         if (rowsError) throw rowsError;
@@ -218,8 +221,8 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
           .map((row) => ({
             playerId: row.player_id,
             displayName: (row.players as { display_name: string } | null)?.display_name ?? 'Player',
-            // Only the first winner's pattern is stored on the game.
-            pattern: (game.win_pattern as WinPattern | null) ?? 'row',
+            // Rows saved before win_pattern existed have only the round's.
+            pattern: ((row.win_pattern ?? game.win_pattern) as WinPattern | null) ?? 'row',
             finishPosition: row.finish_position ?? undefined,
           }));
         setFinishedRound({ roundNumber: game.round_number, winners });
@@ -391,7 +394,7 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
 
     // Winners (ourselves included) go in BEFORE marks: if this player already
     // won, hasClaimed must be set before the marks land, or the auto-claim
-    // effect in GameView re-fires and re-writes finish_position.
+    // effect in GameView re-fires.
     applyGamePlayers(rowsRead.value, game.id, playerId);
 
     if (ownRow) {
@@ -534,6 +537,16 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     if (wasStuck && useGameStore.getState().gameId === gid) toast.success('Your marks are saved again.');
   }
 
+  /**
+   * Save my marks again if I marked more while a win or take-back was on its
+   * way: it carried the older board and may have landed on top of the newer one.
+   */
+  function resaveIfMarked(gid: string, playerId: string, sent: readonly number[] | null) {
+    const { gameId: now, myMarks } = useGameStore.getState();
+    if (now !== gid || myMarks === sent) return;
+    saveMarks(playerId).catch((err) => console.error('Marks save failed:', err));
+  }
+
   async function handleBingoClaim() {
     if (!player) return;
     const { gameId: gid, myCard, myMarks, boardSize, freeSpace, winPatterns, winners: currentWinners } = useGameStore.getState();
@@ -549,83 +562,59 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
     }
 
     const supabase = createClient();
-    const finishPosition = currentWinners.length + 1;
+    const playerId = player.id;
     const bingoTimeMs = computeBingoTimeMs(useGameStore.getState().gameStartedAt, Date.now());
+    const win = { playerId, displayName: player.display_name, pattern };
 
     // Our own banner, fanfare and confetti come from here, not from the
     // self-echo of the broadcast below: if the channel is mid-reconnect there
     // is no echo, and the winner must never be the one tab that doesn't know.
-    // The echo and the DB replay are then no-ops (addWinner is idempotent).
-    useGameStore.getState().addWinner({
-      playerId: player.id,
-      displayName: player.display_name,
-      pattern,
-      finishPosition,
-    });
+    // No place yet: the database gives it when the win is saved.
+    useGameStore.getState().addWinner(win);
 
     // Persist the win. The DB row is what loadGamePlayers replays to any tab
     // that missed the broadcast, so a blip must not lose it: retry on the
     // shared backoff, and only tell the player once every attempt has failed.
     // Queued behind any retraction still being written (see winWriteChain).
-    const playerId = player.id;
-    const isFirstWinner = currentWinners.length === 0;
     const claim = bumpWinClaim(gid);
+    const claimId = crypto.randomUUID();
+    heldClaim.current.set(gid, claimId);
     // Taken back while still unsaved: the retraction queued behind this write
     // records the truth, so stop trying to save the win.
     const takenBack = () => winClaims.current.get(gid) !== claim;
     queueWinWrite(async () => {
-      // writeOwnRow, not a bare update: an update that matches 0 rows reports
-      // success, and a win written nowhere is dropped by every other tab once
-      // its catch-up grace runs out. A missing row is recreated, then won.
+      let place: number | null = null;
+      let sent = myMarks;
       const wasStuck = await retryUntilLanded(
         async (signal) => {
           if (takenBack()) return true;
           // The newest marks while this round is on screen: a win that lands
           // late must not rewind squares marked since.
           const now = useGameStore.getState();
-          return writeOwnRow(supabase, { gameId: gid, playerId }, {
-            won: true,
-            marks: now.gameId === gid ? now.myMarks : myMarks,
-            finish_position: finishPosition,
-            bingo_time_ms: bingoTimeMs,
-          }, myCard, signal);
+          sent = now.gameId === gid ? now.myMarks : myMarks;
+          place = await claimWin(supabase, { gameId: gid, playerId }, { claimId, pattern, marks: sent, bingoTimeMs }, myCard, signal);
+          return place !== null;
         },
         saveWaker,
         () => toast.error("Your win isn't saved yet. Still trying, so keep this tab open."),
       );
-      if (wasStuck && !takenBack()) toast.success('Your win is saved.');
+      resaveIfMarked(gid, playerId, sent);
+      if (takenBack() || place === null) return;
+      if (wasStuck) toast.success('Your win is saved.');
 
-      // Update game status on first winner
-      if (!isFirstWinner) return;
-      await retryUntilLanded(
-        async (signal) => {
-          if (takenBack()) return true;
-          const { error } = await supabase.from('games').update({
-            status: 'won',
-            win_pattern: pattern,
-            ended_at: new Date().toISOString(),
-          })
-            .eq('id', gid)
-            // Someone else's win got there while mine was waiting: theirs stands.
-            .neq('status', 'won')
-            .abortSignal(signal);
-          if (error) console.error('Failed to update game status:', error);
-          return !error;
-        },
-        saveWaker,
-        () => toast.error("The round's result isn't saved yet. Still trying."),
-      );
+      // Every tab showed the win in the order it heard of it; now they can all
+      // agree. Sent as the win again, so a tab that missed the first one is
+      // complete too. Not awaited: a retraction must not queue behind it.
+      // Once the round has moved on nobody shows it, and the queue could drop
+      // this round's news for it.
+      if (useGameStore.getState().gameId !== gid) return;
+      useGameStore.getState().addWinner({ ...win, finishPosition: place });
+      void broadcast('bingo_confirmed', { gameId: gid, ...win, finishPosition: place });
     });
 
     // If this can't be sent now, the hook queues it and sends it on the next
     // SUBSCRIBED; tabs that miss it entirely pick the win up from the DB.
-    await broadcast('bingo_confirmed', {
-      gameId: gid,
-      playerId: player.id,
-      displayName: player.display_name,
-      pattern,
-      finishPosition,
-    });
+    await broadcast('bingo_confirmed', { gameId: gid, ...win });
   }
 
   /**
@@ -634,102 +623,46 @@ export function RoomClient({ initialRoom }: RoomClientProps) {
    * store now, everyone else's through bingo_retracted, and the DB so the
    * replay, /history and /leaderboard agree.
    *
-   * DB writes come from this tab only, including the other winners' moved-up
-   * finish_position: the retracting tab is the one that knows a renumber is
-   * due, and an owner-writes-own-row scheme would leave a gap in the placings
-   * whenever another winner's tab was offline. Same shape as the host's swap,
-   * which also writes other players' rows.
+   * retract_win also moves later winners up a place and reopens the round if
+   * nobody holds a win any more (decision 0012).
    */
   async function handleBingoRetract() {
     if (!player) return;
     const { gameId: gid, winners, removeWinner, setHasClaimed } = useGameStore.getState();
     if (!gid || !winners.some((w) => w.playerId === player.id)) return;
     const playerId = player.id;
-    const wasFirst = winners[0]?.playerId === playerId;
 
     // Local first, so my own banner and placing clear on this tap even if the
     // channel is down. hasClaimed resets so a real win later auto-claims again.
     removeWinner(playerId);
     setHasClaimed(false);
-    const remaining = useGameStore.getState().winners;
     bumpWinClaim(gid);
+    const claimId = heldClaim.current.get(gid);
+    heldClaim.current.delete(gid);
     saveWaker.wake();
 
     queueWinWrite(async () => {
       const supabase = createClient();
+      let sent: number[] | null = null;
       await retryUntilLanded(
         async (signal) => {
           const now = useGameStore.getState();
-          const { error } = await supabase.from('game_players').update({
-            won: false,
-            finish_position: null,
-            bingo_time_ms: null,
+          sent = now.gameId === gid ? now.myMarks : null;
+          const { error } = await supabase.rpc('retract_win', {
+            p_game_id: gid,
+            p_player_id: playerId,
             // The latest marks ride along, as the win write's do. Not once the
             // round has moved on: the store then holds another round's board.
-            ...(now.gameId === gid ? { marks: now.myMarks } : {}),
-          }).match({ game_id: gid, player_id: playerId }).abortSignal(signal);
+            ...(sent ? { p_marks: sent } : {}),
+            ...(claimId ? { p_claim: claimId } : {}),
+          }).abortSignal(signal);
           if (error) console.error('Failed to retract win:', error);
           return !error;
         },
         saveWaker,
         () => toast.error("Your win was taken back here but isn't saved yet. Still trying."),
       );
-
-      const tidyResult = await withRetry<null>(async () => {
-        // Close the gap in the placings from the DB's own order, not this
-        // tab's: the DB is what /history, /leaderboard and the replay read.
-        const { data, error } = await supabase
-          .from('game_players')
-          .select('player_id, finish_position')
-          .eq('game_id', gid)
-          .eq('won', true)
-          .order('finish_position', { ascending: true, nullsFirst: false });
-        if (error) {
-          console.error('Failed to read winners after a retraction:', error);
-          return { ok: false };
-        }
-        const rows = data ?? [];
-        for (const [index, row] of rows.entries()) {
-          if (row.finish_position === index + 1) continue;
-          const { error: moveError } = await supabase
-            .from('game_players')
-            .update({ finish_position: index + 1 })
-            .match({ game_id: gid, player_id: row.player_id });
-          if (moveError) {
-            console.error('Failed to move a winner up a place:', moveError);
-            return { ok: false };
-          }
-        }
-
-        if (rows.length === 0 && remaining.length === 0) {
-          // Nobody holds a win: the round is live again, so End Night / New
-          // Round cancel it like any unwon round. Only a 'won' round flips
-          // back, so a round already cancelled is never reopened. A winner
-          // only this tab or only the DB knows of keeps it 'won' — their own
-          // claim saw a winner already and will not set the status again.
-          const { error: gameError } = await supabase
-            .from('games')
-            .update({ status: 'active', win_pattern: null, ended_at: null })
-            .eq('id', gid)
-            .eq('status', 'won');
-          if (gameError) {
-            console.error('Failed to reopen the round:', gameError);
-            return { ok: false };
-          }
-        } else if (wasFirst && remaining[0]) {
-          // Second place is first now; the round's pattern is theirs.
-          const { error: gameError } = await supabase
-            .from('games')
-            .update({ win_pattern: remaining[0].pattern })
-            .eq('id', gid);
-          if (gameError) {
-            console.error('Failed to update the round pattern:', gameError);
-            return { ok: false };
-          }
-        }
-        return { ok: true, value: null };
-      });
-      if (!tidyResult.ok) toast.error('Round result could not be saved.');
+      resaveIfMarked(gid, playerId, sent);
     });
 
     // Queued by the hook under the same key as bingo_confirmed if the channel

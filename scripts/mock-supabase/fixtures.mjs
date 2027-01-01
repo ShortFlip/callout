@@ -347,6 +347,8 @@ export function buildFixtures({ baseUrl, now = new Date() }) {
         won: !!win,
         finish_position: win?.place ?? null,
         bingo_time_ms: win?.ms ?? null,
+        win_pattern: null,
+        taken_back_claim: null,
       });
     }
     return game;

@@ -85,6 +85,25 @@ describe('addWinner', () => {
     store.addWinner({ playerId: 'cat', displayName: 'Cat', pattern: 'row' });
     expect(useGameStore.getState().winners.map((w) => w.playerId)).toEqual(['bob', 'cat']);
   });
+
+  it('two tabs that each saw themselves first agree once the places arrive', () => {
+    const win = (playerId: string, finishPosition?: number) => ({ playerId, displayName: playerId, pattern: 'row' as const, finishPosition });
+    const settled = (arrivals: ReturnType<typeof win>[]) => {
+      useGameStore.getState().resetGame();
+      for (const w of arrivals) useGameStore.getState().addWinner(w);
+      return useGameStore.getState().winners.map((w) => [w.playerId, w.finishPosition]);
+    };
+    const agreed = [['bob', 1], ['amy', 2]];
+    expect(settled([win('amy'), win('bob'), win('bob', 1), win('amy', 2)])).toEqual(agreed);
+    expect(settled([win('bob'), win('amy'), win('amy', 2), win('bob', 1)])).toEqual(agreed);
+  });
+
+  it('a late copy without a place does not erase the one it has', () => {
+    const store = useGameStore.getState();
+    store.addWinner({ playerId: 'bob', displayName: 'Bob', pattern: 'row', finishPosition: 1 });
+    store.addWinner({ playerId: 'bob', displayName: 'Bob', pattern: 'row' });
+    expect(useGameStore.getState().winners.map((w) => w.finishPosition)).toEqual([1]);
+  });
 });
 
 describe('initGame', () => {

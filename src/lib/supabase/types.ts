@@ -149,6 +149,8 @@ export type Database = {
           id: string
           marks: Json
           player_id: string
+          taken_back_claim: string | null
+          win_pattern: string | null
           won: boolean
         }
         Insert: {
@@ -159,6 +161,8 @@ export type Database = {
           id?: string
           marks?: Json
           player_id: string
+          taken_back_claim?: string | null
+          win_pattern?: string | null
           won?: boolean
         }
         Update: {
@@ -169,6 +173,8 @@ export type Database = {
           id?: string
           marks?: Json
           player_id?: string
+          taken_back_claim?: string | null
+          win_pattern?: string | null
           won?: boolean
         }
         Relationships: [
@@ -464,6 +470,14 @@ export type Database = {
       is_friend: { Args: never; Returns: boolean }
       request_access: { Args: never; Returns: boolean }
       room_exists: { Args: { p_code: string }; Returns: boolean }
+      claim_win: {
+        Args: { p_bingo_time_ms: number | null; p_claim: string; p_game_id: string; p_marks: Json; p_pattern: string; p_player_id: string }
+        Returns: number | null
+      }
+      retract_win: {
+        Args: { p_claim?: string; p_game_id: string; p_marks?: Json; p_player_id: string }
+        Returns: undefined
+      }
       take_host: { Args: { p_expected_host: string; p_room_id: string }; Returns: string | null }
       get_my_player: {
         Args: { p_browser_id: string }
