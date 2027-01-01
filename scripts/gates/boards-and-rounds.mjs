@@ -69,6 +69,9 @@ const browser = await chromium.launch();
 /** One window signed in as a seat, whose network a gate can cut, hang or intercept. */
 async function openWindow(seat, room, address = `/room/${room.join_code}`) { // null: opened, not sent anywhere yet
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  // The first games open about twenty windows at once. On CI's two cores that
+  // takes 24 to 33 seconds, and Playwright gives up on a page after 30.
+  context.setDefaultNavigationTimeout(60_000);
   const w = { online: true, socketUp: true, hang: false, intercept: null, errors: [] };
   const sockets = new Set();
   // Once per window: a page that forgets its player must stay without one.
