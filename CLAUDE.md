@@ -141,6 +141,7 @@ Read the file before changing the code it names. Each keeps the original text ve
 - Who is hosting is `acting_host_id ?? host_id` through `useRoomHost`, never `room.host_id` alone; every host action awaits `confirmHost()`; a late round start or call count never moves the room backwards — docs/decisions/0011-host-takeover.md
 - Wins are saved only through `claim_win()` and taken back only through `retract_win()`; a tab never works out its own place, and nothing else writes `won`, `finish_position` or `win_pattern` — docs/decisions/0012-database-gives-win-places.md
 - Color means whose it is (`--primary` mine, `--theirs` everyone else), no third accent; boards are drawn only by `.board`/`.square`; my board stays one element through a win; hosting asks for no room name — docs/decisions/0013-two-colors-solid-squares.md
+- Every channel send goes through its channel's `DropSignal` (`orDropped`): a send caught by a drop never settles by itself, so it would hang its caller and lose the message — docs/decisions/0014-a-send-ends-when-its-channel-does.md
 
 ### Plans
 
